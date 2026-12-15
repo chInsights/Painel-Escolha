@@ -280,7 +280,7 @@
 
     .search-box {
       flex: 1;
-      min-width: 260px;
+      min-width: 240px;
       display: flex;
       align-items: center;
       gap: 10px;
@@ -339,53 +339,65 @@
       cursor: pointer;
     }
 
-    .search-actions select.filter-active {
-      background: var(--warning-bg);
-      border-color: var(--warning);
-      color: #92400e;
-    }
-
     .search-counter {
-      font-size: 0.8rem;
+      font-size: 0.79rem;
       font-weight: 600;
       color: var(--text-muted);
       padding: 0 4px;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
     }
 
+    .periodo-pill {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid #bfdbfe;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 800;
+      white-space: nowrap;
+    }
+
+    /* Barra única alinhada: Abas + Busca Rápida + Exportar */
     .toolbar {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      flex-wrap: wrap;
-      gap: 12px;
+      flex-wrap: nowrap;
+      gap: 10px;
       margin-bottom: 14px;
-    }
-
-    .tabs {
-      display: flex;
-      gap: 6px;
       background: var(--bg-card);
-      padding: 5px;
+      padding: 6px 10px;
       border-radius: 12px;
       border: 1px solid var(--border);
       box-shadow: var(--shadow-sm);
-      flex-wrap: wrap;
+      overflow-x: auto;
+    }
+
+    .tabs-left {
+      display: flex;
+      gap: 5px;
       align-items: center;
+      flex-wrap: nowrap;
     }
 
     .tab-btn {
       background: transparent;
       border: none;
       color: var(--text-muted);
-      padding: 8px 13px;
+      padding: 7px 11px;
       border-radius: 8px;
-      font-size: 0.81rem;
+      font-size: 0.79rem;
       font-weight: 600;
       cursor: pointer;
-      display: flex;
+      display: inline-flex;
       align-items: center;
-      gap: 7px;
+      gap: 6px;
       transition: 0.15s;
+      white-space: nowrap;
     }
 
     .tab-btn:hover { background: var(--bg-base); color: var(--text-main); }
@@ -393,9 +405,9 @@
 
     .tab-count {
       background: rgba(15, 23, 42, 0.08);
-      padding: 2px 7px;
+      padding: 2px 6px;
       border-radius: 999px;
-      font-size: 0.72rem;
+      font-size: 0.7rem;
       font-weight: 700;
     }
     .tab-btn.active .tab-count { background: rgba(255, 255, 255, 0.22); color: #fff; }
@@ -407,9 +419,10 @@
       background: var(--bg-subtle);
       border: 1.5px solid var(--border-strong);
       border-radius: 8px;
-      padding: 5px 10px;
-      margin-left: 4px;
+      padding: 5px 9px;
+      margin-left: 2px;
       transition: 0.15s;
+      flex-shrink: 0;
     }
     .tab-quick-search:focus-within {
       border-color: var(--accent);
@@ -419,10 +432,10 @@
     .tab-quick-search input {
       border: none;
       background: transparent;
-      font-size: 0.79rem;
+      font-size: 0.78rem;
       font-weight: 600;
       color: var(--text-main);
-      width: 195px;
+      width: 175px;
       outline: none;
     }
     .tab-quick-clear {
@@ -436,6 +449,37 @@
       cursor: pointer;
       display: none;
     }
+
+    .export-group {
+      display: flex;
+      gap: 6px;
+      flex-wrap: nowrap;
+      align-items: center;
+      flex-shrink: 0;
+    }
+
+    .btn-export {
+      border: 1px solid transparent;
+      padding: 7px 10px;
+      border-radius: 8px;
+      font-size: 0.76rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: 0.15s;
+      white-space: nowrap;
+    }
+
+    .btn-export-all { background: var(--info-bg); color: #075985; border-color: var(--info-border); }
+    .btn-export-all:hover { background: #e0f2fe; }
+
+    .btn-export-pending { background: var(--warning-bg); color: #92400e; border-color: var(--warning-border); }
+    .btn-export-pending:hover { background: #fef3c7; }
+
+    .btn-export-done { background: var(--success-bg); color: #065f46; border-color: var(--success-border); }
+    .btn-export-done:hover { background: #d1fae5; }
 
     .order-timeline-card {
       background: var(--bg-card);
@@ -501,41 +545,6 @@
       font-weight: 700;
       color: var(--accent);
     }
-    .timeline-chip-meta {
-      font-size: 0.69rem;
-      color: var(--text-muted);
-      font-weight: 600;
-    }
-
-    .export-group {
-      display: flex;
-      gap: 8px;
-      flex-wrap: wrap;
-      align-items: center;
-    }
-
-    .btn-export {
-      border: 1px solid transparent;
-      padding: 8px 13px;
-      border-radius: 9px;
-      font-size: 0.8rem;
-      font-weight: 700;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      transition: 0.15s;
-      box-shadow: var(--shadow-sm);
-    }
-
-    .btn-export-all { background: var(--info-bg); color: #075985; border-color: var(--info-border); }
-    .btn-export-all:hover { background: #e0f2fe; }
-
-    .btn-export-pending { background: var(--warning-bg); color: #92400e; border-color: var(--warning-border); }
-    .btn-export-pending:hover { background: #fef3c7; }
-
-    .btn-export-done { background: var(--success-bg); color: #065f46; border-color: var(--success-border); }
-    .btn-export-done:hover { background: #d1fae5; }
 
     .table-wrap {
       background: var(--bg-card);
@@ -660,18 +669,18 @@
     </div>
   </section>
 
-  <!-- 6 Novos Cards Solicitados -->
+  <!-- 6 Cards Principais -->
   <section class="kpi-grid">
     <div class="kpi-card kpi-semi">
       <div class="kpi-label">Total Programado Semi - Acabado PL</div>
       <div class="kpi-value mono" style="color: var(--purple);" id="kpiSemiPl">0 pl</div>
-      <div class="kpi-sub" id="kpiSemiPlSub">0 linhas Semi-Acabado</div>
+      <div class="kpi-sub" id="kpiSemiPlSub">0 itens Semi-Acabado</div>
     </div>
 
     <div class="kpi-card kpi-acab">
       <div class="kpi-label">Total Programado - Acabado = CX</div>
       <div class="kpi-value mono" style="color: var(--accent);" id="kpiAcabCx">0 cx</div>
-      <div class="kpi-sub" id="kpiAcabCxSub">0 linhas Acabado</div>
+      <div class="kpi-sub" id="kpiAcabCxSub">0 itens Acabado</div>
     </div>
 
     <div class="kpi-card kpi-semi">
@@ -727,15 +736,16 @@
     </div>
   </section>
 
+  <!-- Barra única: Abas + Busca Rápida + Exportar na mesma linha -->
   <section class="toolbar">
-    <div class="tabs" id="tabContainer">
+    <div class="tabs-left" id="tabContainer">
       <button class="tab-btn active" data-tab="todas">Todas <span class="tab-count" id="cntTodas">0</span></button>
       <button class="tab-btn" data-tab="acab">🔵 Acabado (ACAB) <span class="tab-count" id="cntAcab">0</span></button>
       <button class="tab-btn" data-tab="semi">🟣 Semi-Acabado (SEMI) <span class="tab-count" id="cntSemi">0</span></button>
-      <button class="tab-btn" data-tab="com_prog">📅 Programados no Mês <span class="tab-count" id="cntComProg">0</span></button>
-      <button class="tab-btn" data-tab="sem_prog">⚪ Sem Qtd Programada <span class="tab-count" id="cntSemProg">0</span></button>
+      <button class="tab-btn" data-tab="com_prog">📅 Programados <span class="tab-count" id="cntComProg">0</span></button>
+      <button class="tab-btn" data-tab="sem_prog">⚪ Sem Qtd <span class="tab-count" id="cntSemProg">0</span></button>
 
-      <div class="tab-quick-search" title="Digite um Artigo, Máquina ou SKU para ver a distribuição diária">
+      <div class="tab-quick-search" title="Digite um Artigo (ex: 9215), Máquina ou SKU para somar o período">
         <span style="font-size: 0.78rem;">🔎</span>
         <input type="text" id="quickOrderInput" placeholder="Buscar Artigo / Máq / SKU..." />
         <button type="button" class="tab-quick-clear" id="btnClearQuickOrder" onclick="limparBuscaRapida()">✕</button>
@@ -749,10 +759,10 @@
     </div>
   </section>
 
-  <!-- Cartão Resumido: mostra os dias programados quando você digita um Artigo, Máquina ou SKU -->
+  <!-- Cartão Resumido: mostra os dias programados e a soma do período -->
   <section class="order-timeline-card" id="orderTimelineCard">
     <div class="timeline-header">
-      <div class="timeline-title" id="timelineTitle">📅 Programação por Dia</div>
+      <div class="timeline-title" id="timelineTitle">📅 Programação por Período</div>
       <div class="timeline-stats" id="timelineStats"></div>
     </div>
     <div class="timeline-chips" id="timelineChips"></div>
