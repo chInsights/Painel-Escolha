@@ -12,6 +12,8 @@ let db = null;
 
 let rawRows = [];
 let currentTab = 'todas';
+let lastUploadedSignature = '';
+let renderDebounceTimer = null;
 
 function setPasso(msg, statusTexto = null) {
   const meta = document.getElementById('planoCloudMeta');
@@ -59,22 +61,27 @@ document.getElementById('inputPlano').addEventListener('change', (e) => {
 });
 
 // =========================================================================
-// CONTROLES DE INTERFACE E FILTROS
+// CONTROLES DE INTERFACE E FILTROS (COM DEBOUNCE PARA NÃO PESAR)
 // =========================================================================
 const searchInput = document.getElementById('searchInput');
 const btnClearSearch = document.getElementById('btnClearSearch');
 const quickOrderInput = document.getElementById('quickOrderInput');
 const btnClearQuickOrder = document.getElementById('btnClearQuickOrder');
 
+function agendarRender() {
+  clearTimeout(renderDebounceTimer);
+  renderDebounceTimer = setTimeout(renderTable, 120);
+}
+
 searchInput.addEventListener('input', () => {
   btnClearSearch.style.display = searchInput.value.trim() ? 'inline-block' : 'none';
-  renderTable();
+  agendarRender();
 });
 
 if (quickOrderInput) {
   quickOrderInput.addEventListener('input', () => {
     btnClearQuickOrder.style.display = quickOrderInput.value.trim() ? 'inline-block' : 'none';
-    renderTable();
+    agendarRender();
   });
 }
 
@@ -241,7 +248,6 @@ function processarArquivoPlano(file) {
         const headers = rawHeaders.map(h => normalizeKey(h));
 
         const col = {
-          status: headers.findIndex(h => h === 'status'),
           local: headers.findIndex(h => h === 'local'),
           maq: headers.findIndex(h => h === 'maq'),
           art: headers.findIndex(h => h === 'art.' || h === 'art'),
@@ -252,12 +258,9 @@ function processarArquivoPlano(file) {
           descricao: headers.findIndex(h => h === 'descricao'),
           classe: headers.findIndex(h => h === 'classe'),
           tipo: headers.findIndex(h => h === 'tipo'),
-          pcsCx: headers.findIndex(h => h.includes('pcs/cx') || h.includes('pc um')),
-          qtdPec: headers.findIndex(h => h.includes('qtd pec')),
           totalCxPl: headers.findIndex(h => h.includes('total programado cx') || h.includes('total programado cx/pl')),
           totalDzs: headers.findIndex(h => h.includes('total programado dz')),
           pendenteCxPl: headers.findIndex(h => h.includes('pendente cx')),
-          pendenteDzs: headers.findIndex(h => h.includes('pendente dz')),
           obs: headers.findIndex(h => h === 'obs')
         };
 
@@ -287,15 +290,12 @@ function processarArquivoPlano(file) {
           const ordem = String(r[col.ordem] || '').trim();
           const classe = String(r[col.classe] || '').trim().toUpperCase();
           const tipo = String(r[col.tipo] || '').trim().toUpperCase();
-          const pcsCx = col.pcsCx >= 0 ? parseNumber(r[col.pcsCx]) : 0;
 
-          // Total Ordem sempre em CX/PL ("Total programado CX/PL")
           const totalOrdem = col.totalCxPl >= 0 ? parseNumber(r[col.totalCxPl]) : 0;
           const totalDzs = col.totalDzs >= 0 ? parseNumber(r[col.totalDzs]) : 0;
           const pendente = col.pendenteCxPl >= 0 ? parseNumber(r[col.pendenteCxPl]) : totalOrdem;
           const obs = col.obs >= 0 ? String(r[col.obs] || '').trim() : '';
 
-          // Quantidades diárias em peças (pec)
           const dailyMap = {};
           dayCols.forEach(dc => {
             const val = parseNumber(r[dc.colIdx]);
@@ -308,7 +308,7 @@ function processarArquivoPlano(file) {
           const saldo = Math.max(0, totalOrdem - realSap);
           const pctOrdem = totalOrdem > 0 ? Math.min(100, Math.round((realSap / totalOrdem) * 100)) : 0;
 
-          parsedRows.push({
+          const rowObj = {
             rowIndex: i + 1,
             local,
             maq,
@@ -320,7 +320,6 @@ function processarArquivoPlano(file) {
             descricao,
             classe,
             tipo,
-            pcsCx,
             totalOrdem,
             totalDzs,
             realSap,
@@ -329,7 +328,9 @@ function processarArquivoPlano(file) {
             pctOrdem,
             obs,
             dailyMap
-          });
+          };
+          rowObj.periodoInfo = computeRowPeriodoInfo(rowObj);
+          parsedRows.push(rowObj);
         }
 
         rawRows = parsedRows;
@@ -341,8 +342,15 @@ function processarArquivoPlano(file) {
         popularFiltrosDinamicos();
         updateKpisAndCounts();
         renderTable();
-        setPasso(`Carregado (${rawRows.length} itens). Sincronizando nuvem...`, 'Carregado ✓');
-        savePlanoToCloud(file.name, sheetName, parsedRows);
+
+        const assinatura = `${file.name}_${file.size}_${parsedRows.length}`;
+        if (assinatura !== lastUploadedSignature) {
+          lastUploadedSignature = assinatura;
+          setPasso(`Carregado (${rawRows.length} itens). Sincronizando nuvem...`, 'Carregado ✓');
+          savePlanoToCloud(file.name, sheetName, parsedRows);
+        } else {
+          setPasso(`Carregado (${rawRows.length} itens).`, 'Carregado ✓');
+        }
       } catch (err) {
         console.error(err);
         alert('Erro ao ler a planilha: ' + err.message);
@@ -402,7 +410,9 @@ async function initCloudSync() {
   }
 
   try {
-    firebase.initializeApp(firebaseConfig);
+    if (!firebase.apps.length) {
+      firebase.initializeApp(firebaseConfig);
+    }
     db = firebase.firestore();
 
     const metaSnap = await db.collection(COLLECTION_NAME).doc("plano_meta").get();
@@ -417,7 +427,10 @@ async function initCloudSync() {
       }
 
       if (allRows.length > 0 && rawRows.length === 0) {
-        rawRows = allRows;
+        rawRows = allRows.map(r => ({
+          ...r,
+          periodoInfo: computeRowPeriodoInfo(r)
+        }));
         document.getElementById('cardPlano').classList.add('loaded');
         document.getElementById('planoFileName').textContent = `${meta.fileName} • Guia "${meta.sheetName || 'Programação fornos'}" (${rawRows.length} itens)`;
         document.getElementById('planoCloudMeta').textContent = `☁️ Carregado da nuvem (${meta.updatedAt})`;
@@ -443,7 +456,7 @@ async function initCloudSync() {
 // =========================================================================
 // CÁLCULOS DE PERÍODO (PEC), TOTAL ORDEM (CX/PL), CARDS E TABELA
 // =========================================================================
-function getRowPeriodoInfo(row) {
+function computeRowPeriodoInfo(row) {
   const entries = Object.entries(row.dailyMap || {}).sort((a, b) => a[0].localeCompare(b[0]));
 
   let startIso = row.inicioIso && row.inicioIso !== 'SEM_DATA' ? row.inicioIso : null;
@@ -475,6 +488,10 @@ function getRowPeriodoInfo(row) {
     : 'Período inteiro';
 
   return { somaPeriodoPec, labelPeriodo };
+}
+
+function getRowPeriodoInfo(row) {
+  return row.periodoInfo || computeRowPeriodoInfo(row);
 }
 
 function popularFiltrosDinamicos() {
@@ -584,8 +601,8 @@ function renderTimelineSummary(filtered) {
     ? `${formatDateBR(diasOrdenados[0][0])} a ${formatDateBR(diasOrdenados[diasOrdenados.length - 1][0])}`
     : 'Período inteiro';
 
-  titleEl.textContent = `📅 Programação Período (${intervaloTexto}) — "${terms.join(', ')}" (${filtered.length} itens)`;
-  statsEl.textContent = `Programado Período: ${formatQty(somaPeriodoPecFiltro, 0)} pec • Programado Mês: ${formatQty(somaMesCxPlFiltro, 0)} CX/PL • Dúzias: ${formatQty(somaDzFiltro, 0)} dz`;
+  titleEl.textContent = `📅 Programação Período (pec) (${intervaloTexto}) — "${terms.join(', ')}" (${filtered.length} itens)`;
+  statsEl.textContent = `Prog. Período (pec): ${formatQty(somaPeriodoPecFiltro, 0)} • Total Ordem (CX/PL): ${formatQty(somaMesCxPlFiltro, 0)} • Dúzias: ${formatQty(somaDzFiltro, 0)} dz`;
 
   if (diasOrdenados.length === 0) {
     chipsEl.innerHTML = `<span style="font-size:0.78rem; color:var(--text-muted);">Sem quantidades diárias lançadas para este filtro.</span>`;
@@ -593,7 +610,7 @@ function renderTimelineSummary(filtered) {
     chipsEl.innerHTML = diasOrdenados.map(([iso, qtd]) => `
       <div class="timeline-chip">
         <div class="timeline-chip-date">${formatDateBR(iso)}</div>
-        <div class="timeline-chip-qty">${formatQty(qtd, 0)} pec</div>
+        <div class="timeline-chip-qty">${formatQty(qtd, 0)}</div>
       </div>
     `).join('');
   }
@@ -613,8 +630,8 @@ function renderTable() {
     const somaProgMesCxPl = filtered.reduce((acc, r) => acc + r.totalOrdem, 0);
     counterEl.innerHTML = `
       <span>${filtered.length} itens</span>
-      <span class="periodo-pill">Programado Período: ${formatQty(somaProgPeriodoPec, 0)} pec</span>
-      <span>• Programado Mês: <strong>${formatQty(somaProgMesCxPl, 0)} CX/PL</strong></span>
+      <span class="periodo-pill">Prog. Período (pec): ${formatQty(somaProgPeriodoPec, 0)}</span>
+      <span>• Total Ordem (CX/PL): <strong>${formatQty(somaProgMesCxPl, 0)}</strong></span>
     `;
   } else {
     counterEl.textContent = '';
@@ -658,9 +675,9 @@ function renderTable() {
         <td>${classeBadge}</td>
         <td>${tipoBadge}</td>
         <td class="mono" style="color:${progPeriodoPec > 0 ? 'var(--accent)' : 'var(--text-muted)'}; font-weight:${progPeriodoPec > 0 ? '800' : '500'};" title="Período: ${escapeHtml(periodoInfo.labelPeriodo)}">
-          ${progPeriodoPec > 0 ? `${formatQty(progPeriodoPec, 0)} pec` : '—'}
+          ${progPeriodoPec > 0 ? formatQty(progPeriodoPec, 0) : '—'}
         </td>
-        <td class="mono" style="font-weight:800;">${formatQty(r.totalOrdem, 0)} CX/PL</td>
+        <td class="mono" style="font-weight:800;">${formatQty(r.totalOrdem, 0)}</td>
         <td class="mono" style="color:var(--info);">${formatQty(r.realSap, 0)}</td>
         <td class="mono" style="color:var(--warning);">${formatQty(r.pendente, 0)}</td>
         <td class="mono" style="color:${r.saldo > 0 ? 'var(--danger)' : 'var(--success)'};">${formatQty(r.saldo, 0)}</td>
