@@ -11,6 +11,7 @@ const COLLECTION_NAME = "pcp_escolha_fornos";
 let db = null;
 
 let rawRows = [];
+let availableDates = [];
 let currentTab = 'todas';
 let lastUploadedSignature = '';
 let renderDebounceTimer = null;
@@ -272,6 +273,7 @@ function processarArquivoPlano(file) {
           }
         }
 
+        const dateSet = new Set(dayCols.map(d => d.dataIso));
         const parsedRows = [];
 
         for (let i = headerIdx + 1; i < matrix.length; i++) {
@@ -287,6 +289,9 @@ function processarArquivoPlano(file) {
           const art = String(r[col.art] || '').trim();
           const inicioIso = parseExcelDate(r[col.inicio]) || 'SEM_DATA';
           const fimIso = parseExcelDate(r[col.fim]) || 'SEM_DATA';
+          if (inicioIso !== 'SEM_DATA') dateSet.add(inicioIso);
+          if (fimIso !== 'SEM_DATA') dateSet.add(fimIso);
+
           const ordem = String(r[col.ordem] || '').trim();
           const classe = String(r[col.classe] || '').trim().toUpperCase();
           const tipo = String(r[col.tipo] || '').trim().toUpperCase();
@@ -305,8 +310,9 @@ function processarArquivoPlano(file) {
           });
 
           const realSap = 0;
-          const saldo = Math.max(0, totalOrdem - realSap);
           const pctOrdem = totalOrdem > 0 ? Math.min(100, Math.round((realSap / totalOrdem) * 100)) : 0;
+          const programadoZero = totalOrdem <= 0 && Object.keys(dailyMap).length === 0;
+          const foraDoProgramado = classe === 'SEMI' && programadoZero && realSap > 0;
 
           const rowObj = {
             rowIndex: i + 1,
@@ -324,8 +330,8 @@ function processarArquivoPlano(file) {
             totalDzs,
             realSap,
             pendente,
-            saldo,
             pctOrdem,
+            foraDoProgramado,
             obs,
             dailyMap
           };
@@ -334,6 +340,7 @@ function processarArquivoPlano(file) {
         }
 
         rawRows = parsedRows;
+        availableDates = Array.from(dateSet).sort();
 
         document.getElementById('cardPlano').classList.add('loaded');
         document.getElementById('planoFileName').textContent = `${file.name} • Guia "${sheetName}" (${rawRows.length} itens)`;
@@ -427,10 +434,24 @@ async function initCloudSync() {
       }
 
       if (allRows.length > 0 && rawRows.length === 0) {
-        rawRows = allRows.map(r => ({
-          ...r,
-          periodoInfo: computeRowPeriodoInfo(r)
-        }));
+        const dateSet = new Set();
+        rawRows = allRows.map(r => {
+          const dailyMap = r.dailyMap || {};
+          Object.keys(dailyMap).forEach(d => dateSet.add(d));
+          if (r.inicioIso && r.inicioIso !== 'SEM_DATA') dateSet.add(r.inicioIso);
+          if (r.fimIso && r.fimIso !== 'SEM_DATA') dateSet.add(r.fimIso);
+          const programadoZero = (r.totalOrdem || 0) <= 0 && Object.keys(dailyMap).length === 0;
+          const foraDoProgramado = r.classe === 'SEMI' && programadoZero && (r.realSap || 0) > 0;
+          const rowObj = {
+            ...r,
+            dailyMap,
+            foraDoProgramado
+          };
+          rowObj.periodoInfo = computeRowPeriodoInfo(rowObj);
+          return rowObj;
+        });
+        availableDates = Array.from(dateSet).sort();
+
         document.getElementById('cardPlano').classList.add('loaded');
         document.getElementById('planoFileName').textContent = `${meta.fileName} • Guia "${meta.sheetName || 'Programação fornos'}" (${rawRows.length} itens)`;
         document.getElementById('planoCloudMeta').textContent = `☁️ Carregado da nuvem (${meta.updatedAt})`;
@@ -487,11 +508,22 @@ function computeRowPeriodoInfo(row) {
     ? `${formatDateBR(startIso)} a ${formatDateBR(endIso)}`
     : 'Período inteiro';
 
-  return { somaPeriodoPec, labelPeriodo };
+  return { somaPeriodoPec, labelPeriodo, startIso, endIso };
 }
 
 function getRowPeriodoInfo(row) {
   return row.periodoInfo || computeRowPeriodoInfo(row);
+}
+
+function rowCoversDate(row, targetIso) {
+  if (!targetIso || targetIso === 'TODAS') return true;
+  const pInfo = getRowPeriodoInfo(row);
+  if (pInfo.startIso && pInfo.endIso) {
+    return targetIso >= pInfo.startIso && targetIso <= pInfo.endIso;
+  }
+  if (pInfo.startIso) return targetIso >= pInfo.startIso;
+  if (pInfo.endIso) return targetIso <= pInfo.endIso;
+  return Boolean(row.dailyMap && row.dailyMap[targetIso] > 0);
 }
 
 function popularFiltrosDinamicos() {
@@ -509,11 +541,20 @@ function popularFiltrosDinamicos() {
     selTipo.innerHTML = `<option value="TODOS">Tipo: Todos</option>` +
       tipos.map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join('');
   }
+
+  const selData = document.getElementById('filterDataDia');
+  if (selData) {
+    const atual = selData.value || 'TODAS';
+    selData.innerHTML = `<option value="TODAS">Data: Todas</option>` +
+      availableDates.map(iso => `<option value="${iso}">${formatDateBR(iso)}</option>`).join('');
+    selData.value = Array.from(selData.options).some(o => o.value === atual) ? atual : 'TODAS';
+  }
 }
 
 function updateKpisAndCounts() {
   const semiRows = rawRows.filter(r => r.classe === 'SEMI');
   const acabRows = rawRows.filter(r => r.classe === 'ACAB');
+  const foraProgRows = rawRows.filter(r => r.foraDoProgramado);
 
   const totalSemiPl = semiRows.reduce((acc, r) => acc + r.totalOrdem, 0);
   const totalAcabCx = acabRows.reduce((acc, r) => acc + r.totalOrdem, 0);
@@ -537,8 +578,7 @@ function updateKpisAndCounts() {
   document.getElementById('cntTodas').textContent = rawRows.length;
   document.getElementById('cntAcab').textContent = acabRows.length;
   document.getElementById('cntSemi').textContent = semiRows.length;
-  document.getElementById('cntComProg').textContent = rawRows.filter(r => r.totalOrdem > 0).length;
-  document.getElementById('cntSemProg').textContent = rawRows.filter(r => r.totalOrdem <= 0).length;
+  document.getElementById('cntForaProg').textContent = foraProgRows.length;
 }
 
 function getCombinedSearchTerms() {
@@ -553,16 +593,17 @@ function getFilteredRows() {
   const localFilter = document.getElementById('filterLocal').value;
   const classFilter = document.getElementById('filterClass').value;
   const tipoFilter = document.getElementById('filterTipo').value;
+  const dateFilter = document.getElementById('filterDataDia') ? document.getElementById('filterDataDia').value : 'TODAS';
 
   return rawRows.filter(r => {
     if (currentTab === 'acab' && r.classe !== 'ACAB') return false;
     if (currentTab === 'semi' && r.classe !== 'SEMI') return false;
-    if (currentTab === 'com_prog' && r.totalOrdem <= 0) return false;
-    if (currentTab === 'sem_prog' && r.totalOrdem > 0) return false;
+    if (currentTab === 'fora_prog' && !r.foraDoProgramado) return false;
 
     if (localFilter !== 'TODOS' && r.local !== localFilter) return false;
     if (classFilter !== 'TODOS' && r.classe !== classFilter) return false;
     if (tipoFilter !== 'TODOS' && r.tipo !== tipoFilter) return false;
+    if (!rowCoversDate(r, dateFilter)) return false;
 
     if (terms.length > 0) {
       const hay = normalizeKey(`${r.local} ${r.maq} ${r.art} ${r.ordem} ${r.sku} ${r.descricao} ${r.classe} ${r.tipo}`);
@@ -580,7 +621,9 @@ function renderTimelineSummary(filtered) {
   const chipsEl = document.getElementById('timelineChips');
 
   const terms = getCombinedSearchTerms();
-  if (terms.length === 0 || filtered.length === 0) {
+  const dateFilter = document.getElementById('filterDataDia') ? document.getElementById('filterDataDia').value : 'TODAS';
+
+  if ((terms.length === 0 && dateFilter === 'TODAS') || filtered.length === 0) {
     card.classList.remove('visible');
     return;
   }
@@ -592,16 +635,20 @@ function renderTimelineSummary(filtered) {
   const byDate = new Map();
   filtered.forEach(r => {
     Object.entries(r.dailyMap || {}).forEach(([iso, qtd]) => {
+      if (dateFilter !== 'TODAS' && iso !== dateFilter) return;
       byDate.set(iso, (byDate.get(iso) || 0) + qtd);
     });
   });
 
   const diasOrdenados = Array.from(byDate.entries()).sort((a, b) => a[0].localeCompare(b[0]));
-  const intervaloTexto = diasOrdenados.length > 0
-    ? `${formatDateBR(diasOrdenados[0][0])} a ${formatDateBR(diasOrdenados[diasOrdenados.length - 1][0])}`
-    : 'Período inteiro';
+  const intervaloTexto = dateFilter !== 'TODAS'
+    ? `Data ${formatDateBR(dateFilter)}`
+    : diasOrdenados.length > 0
+      ? `${formatDateBR(diasOrdenados[0][0])} a ${formatDateBR(diasOrdenados[diasOrdenados.length - 1][0])}`
+      : 'Período inteiro';
 
-  titleEl.textContent = `📅 Programação Período (pec) (${intervaloTexto}) — "${terms.join(', ')}" (${filtered.length} itens)`;
+  const rotuloFiltro = terms.length > 0 ? `"${terms.join(', ')}"` : intervaloTexto;
+  titleEl.textContent = `📅 Programação Período (pec) (${intervaloTexto}) — ${rotuloFiltro} (${filtered.length} itens)`;
   statsEl.textContent = `Prog. Período (pec): ${formatQty(somaPeriodoPecFiltro, 0)} • Total Ordem (CX/PL): ${formatQty(somaMesCxPlFiltro, 0)} • Dúzias: ${formatQty(somaDzFiltro, 0)} dz`;
 
   if (diasOrdenados.length === 0) {
@@ -638,7 +685,7 @@ function renderTable() {
   }
 
   if (filtered.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="15" class="empty-state">Nenhum item encontrado com os filtros atuais.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="14" class="empty-state">Nenhum item encontrado com os filtros atuais.</td></tr>`;
     return;
   }
 
@@ -680,7 +727,6 @@ function renderTable() {
         <td class="mono" style="font-weight:800;">${formatQty(r.totalOrdem, 0)}</td>
         <td class="mono" style="color:var(--info);">${formatQty(r.realSap, 0)}</td>
         <td class="mono" style="color:var(--warning);">${formatQty(r.pendente, 0)}</td>
-        <td class="mono" style="color:${r.saldo > 0 ? 'var(--danger)' : 'var(--success)'};">${formatQty(r.saldo, 0)}</td>
         <td>
           <div class="mono" style="font-size:0.76rem;">${r.pctOrdem}%</div>
           <div class="progress-bar"><div class="progress-fill" style="width:${r.pctOrdem}%; background:${barColor};"></div></div>
@@ -724,7 +770,6 @@ function exportarExcel(tipo) {
       'Total Dúzias (dz)': Number(r.totalDzs.toFixed(2)),
       'Real. SAP': r.realSap,
       'Pendente': Number(r.pendente.toFixed(2)),
-      'Saldo': Number(r.saldo.toFixed(2)),
       '% Ordem': `${r.pctOrdem}%`
     };
   });

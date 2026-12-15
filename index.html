@@ -1,774 +1,785 @@
-<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PCP ESCOLHA | Controle de Produção - Escolha</title>
-  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <style>
-    :root {
-      --bg-base: #f1f5f9;
-      --bg-card: #ffffff;
-      --bg-subtle: #f8fafc;
-      --border: #e2e8f0;
-      --border-strong: #cbd5e1;
-      --text-main: #0f172a;
-      --text-muted: #64748b;
-      --accent: #2563eb;
-      --accent-soft: #eff6ff;
-      --danger: #dc2626;
-      --danger-bg: #fef2f2;
-      --danger-border: #fecaca;
-      --warning: #d97706;
-      --warning-bg: #fffbeb;
-      --warning-border: #fde68a;
-      --success: #059669;
-      --success-bg: #ecfdf5;
-      --success-border: #a7f3d0;
-      --info: #0284c7;
-      --info-bg: #f0f9ff;
-      --info-border: #bae6fd;
-      --purple: #7c3aed;
-      --purple-bg: #f5f3ff;
-      --purple-border: #ddd6fe;
-      --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03);
+const firebaseConfig = {
+  apiKey: "AIzaSyD8xIc7gLsG_u2E4GjZ1a9lA2_zUsvbs04",
+  authDomain: "pcp-mtg-fab.firebaseapp.com",
+  projectId: "pcp-mtg-fab",
+  storageBucket: "pcp-mtg-fab.firebasestorage.app",
+  messagingSenderId: "749171419070",
+  appId: "1:749171419070:web:a0c92919c443f5c1f1fbef"
+};
+
+const COLLECTION_NAME = "pcp_escolha_fornos";
+let db = null;
+
+let rawRows = [];
+let availableDates = [];
+let currentTab = 'todas';
+let lastUploadedSignature = '';
+let renderDebounceTimer = null;
+
+function setPasso(msg, statusTexto = null) {
+  const meta = document.getElementById('planoCloudMeta');
+  if (meta) meta.textContent = msg;
+  const st = document.getElementById('planoStatus');
+  if (st && statusTexto) st.textContent = statusTexto;
+}
+
+function abrirSeletor(inputId) {
+  setPasso("Abrindo seletor de arquivo...", "Selecionar");
+  const inp = document.getElementById(inputId);
+  if (inp) inp.click();
+}
+
+function setupDragAndDrop(cardId, handlerFn) {
+  const card = document.getElementById(cardId);
+  if (!card) return;
+  card.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    card.classList.add('dragover');
+  });
+  card.addEventListener('dragleave', (e) => {
+    e.preventDefault();
+    card.classList.remove('dragover');
+  });
+  card.addEventListener('drop', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    card.classList.remove('dragover');
+    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+      handlerFn(e.dataTransfer.files[0]);
     }
+  });
+}
 
-    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Inter', sans-serif; }
+setupDragAndDrop('cardPlano', processarArquivoPlano);
 
-    body {
-      background: var(--bg-base);
-      color: var(--text-main);
-      min-height: 100vh;
-      padding: 20px 24px;
-    }
+document.getElementById('inputPlano').addEventListener('change', (e) => {
+  if (e.target.files && e.target.files[0]) {
+    const arq = e.target.files[0];
+    e.target.value = '';
+    processarArquivoPlano(arq);
+  }
+});
 
-    .topbar {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 16px;
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 16px 22px;
-      box-shadow: var(--shadow-sm);
-      margin-bottom: 16px;
-    }
+// =========================================================================
+// CONTROLES DE INTERFACE E FILTROS (COM DEBOUNCE PARA NÃO PESAR)
+// =========================================================================
+const searchInput = document.getElementById('searchInput');
+const btnClearSearch = document.getElementById('btnClearSearch');
+const quickOrderInput = document.getElementById('quickOrderInput');
+const btnClearQuickOrder = document.getElementById('btnClearQuickOrder');
 
-    .brand h1 {
-      font-size: 1.35rem;
-      font-weight: 800;
-      letter-spacing: -0.02em;
-      color: var(--text-main);
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
+function agendarRender() {
+  clearTimeout(renderDebounceTimer);
+  renderDebounceTimer = setTimeout(renderTable, 120);
+}
 
-    .badge-area {
-      background: var(--accent-soft);
-      color: var(--accent);
-      border: 1px solid #bfdbfe;
-      font-size: 0.74rem;
-      padding: 3px 10px;
-      border-radius: 999px;
-      font-weight: 700;
-    }
+searchInput.addEventListener('input', () => {
+  btnClearSearch.style.display = searchInput.value.trim() ? 'inline-block' : 'none';
+  agendarRender();
+});
 
-    .brand p { color: var(--text-muted); font-size: 0.84rem; margin-top: 3px; }
+if (quickOrderInput) {
+  quickOrderInput.addEventListener('input', () => {
+    btnClearQuickOrder.style.display = quickOrderInput.value.trim() ? 'inline-block' : 'none';
+    agendarRender();
+  });
+}
 
-    .controls-top {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-    }
+function limparBusca() {
+  searchInput.value = '';
+  btnClearSearch.style.display = 'none';
+  searchInput.focus();
+  renderTable();
+}
 
-    .cloud-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 7px 12px;
-      border-radius: 10px;
-      font-size: 0.78rem;
-      font-weight: 700;
-      background: var(--bg-subtle);
-      border: 1px solid var(--border-strong);
-      color: var(--text-muted);
-    }
-    .cloud-badge.online { background: var(--success-bg); border-color: var(--success-border); color: var(--success); }
-    .cloud-badge.syncing { background: var(--warning-bg); border-color: var(--warning-border); color: var(--warning); }
-    .cloud-badge.offline { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger); }
+function limparBuscaRapida() {
+  if (!quickOrderInput) return;
+  quickOrderInput.value = '';
+  btnClearQuickOrder.style.display = 'none';
+  quickOrderInput.focus();
+  renderTable();
+}
 
-    .upload-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
-      gap: 14px;
-      margin-bottom: 16px;
-    }
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    currentTab = btn.dataset.tab;
+    renderTable();
+  });
+});
 
-    .upload-card {
-      position: relative;
-      background: var(--bg-card);
-      border: 1.5px dashed var(--border-strong);
-      border-radius: 14px;
-      padding: 14px 18px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 14px;
-      cursor: pointer;
-      box-shadow: var(--shadow-sm);
-      transition: all 0.2s ease;
-      user-select: none;
-    }
+// =========================================================================
+// FUNÇÕES AUXILIARES
+// =========================================================================
+function inferYearForMonth(monthNum) {
+  const now = new Date();
+  let year = now.getFullYear();
+  const currentMonth = now.getMonth() + 1;
+  if (currentMonth === 12 && monthNum === 1) year += 1;
+  else if (currentMonth === 1 && monthNum === 12) year -= 1;
+  return year;
+}
 
-    .upload-card:hover, .upload-card.dragover {
-      border-color: var(--accent);
-      background: var(--accent-soft);
-    }
+function parseExcelDate(val) {
+  if (val === null || val === undefined || val === '') return null;
+  if (typeof val === 'number' && val > 20000 && val < 90000) {
+    const utcDays = Math.floor(val - 25569);
+    const dateObj = new Date(utcDays * 86400 * 1000);
+    return dateObj.toISOString().split('T')[0];
+  }
+  const str = String(val).trim();
+  const numAsStr = Number(str);
+  if (!isNaN(numAsStr) && numAsStr > 20000 && numAsStr < 90000) {
+    const utcDays = Math.floor(numAsStr - 25569);
+    const dateObj = new Date(utcDays * 86400 * 1000);
+    return dateObj.toISOString().split('T')[0];
+  }
+  const brMatch = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (brMatch) {
+    return `${brMatch[3]}-${brMatch[2].padStart(2, '0')}-${brMatch[1].padStart(2, '0')}`;
+  }
+  const brShort = str.match(/^(\d{1,2})\/(\d{1,2})$/);
+  if (brShort) {
+    const monthNum = parseInt(brShort[2], 10);
+    const year = inferYearForMonth(monthNum);
+    return `${year}-${brShort[2].padStart(2, '0')}-${brShort[1].padStart(2, '0')}`;
+  }
+  const meses = { jan:'01', fev:'02', mar:'03', abr:'04', mai:'05', jun:'06', jul:'07', ago:'08', set:'09', out:'10', nov:'11', dez:'12' };
+  const ptMatch = str.toLowerCase().match(/^(\d{1,2})[-\/.]([a-z]{3})$/);
+  if (ptMatch && meses[ptMatch[2]]) {
+    const monthNum = parseInt(meses[ptMatch[2]], 10);
+    const year = inferYearForMonth(monthNum);
+    return `${year}-${meses[ptMatch[2]]}-${ptMatch[1].padStart(2, '0')}`;
+  }
+  return null;
+}
 
-    .upload-card.loaded {
-      border-style: solid;
-      border-color: var(--success);
-      background: #f0fdf4;
-    }
+function formatDateBR(iso) {
+  if (!iso || iso === 'SEM_DATA') return '—';
+  const [, m, d] = iso.split('-');
+  return `${d}/${m}`;
+}
 
-    .upload-card.disabled-card {
-      opacity: 0.65;
-      cursor: not-allowed;
-      background: var(--bg-subtle);
-    }
-    .upload-card.disabled-card:hover {
-      border-color: var(--border-strong);
-      background: var(--bg-subtle);
-    }
+function parseNumber(val) {
+  if (typeof val === 'number') return isNaN(val) ? 0 : val;
+  if (val === null || val === undefined) return 0;
+  const str = String(val).trim();
+  if (str === '-' || str === '') return 0;
+  if (str.includes(',') && str.includes('.')) {
+    return parseFloat(str.replace(/\./g, '').replace(',', '.')) || 0;
+  }
+  if (str.includes(',')) {
+    return parseFloat(str.replace(',', '.')) || 0;
+  }
+  if (/^\d{1,3}(\.\d{3})+$/.test(str)) {
+    return parseFloat(str.replace(/\./g, '')) || 0;
+  }
+  return parseFloat(str.replace(/[^\d.-]/g, '')) || 0;
+}
 
-    .file-input-invisible {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      opacity: 0;
-      overflow: hidden;
-      pointer-events: none;
-    }
+function formatQty(val, decimals = 0) {
+  return Number(val || 0).toLocaleString('pt-BR', {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals
+  });
+}
 
-    .upload-info h3 { font-size: 0.92rem; font-weight: 700; color: var(--text-main); margin-bottom: 3px; }
-    .upload-info p { font-size: 0.78rem; color: var(--text-muted); }
-    .upload-meta { font-size: 0.72rem; color: var(--accent); font-weight: 600; margin-top: 4px; }
+function normalizeKey(str) {
+  return String(str || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+}
 
-    .upload-status {
-      font-size: 0.75rem;
-      font-weight: 700;
-      padding: 6px 12px;
-      border-radius: 8px;
-      background: var(--bg-base);
-      color: var(--text-muted);
-      border: 1px solid var(--border);
-      white-space: nowrap;
-    }
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
 
-    .upload-card.loaded .upload-status {
-      background: var(--success-bg);
-      color: var(--success);
-      border-color: var(--success-border);
-    }
+function getNowBR() {
+  return new Date().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+}
 
-    .kpi-grid {
-      display: grid;
-      grid-template-columns: repeat(6, minmax(0, 1fr));
-      gap: 10px;
-      margin-bottom: 18px;
-    }
+// =========================================================================
+// LEITURA DO ARQUIVO (GUIA "Programação fornos" - APENAS 1 ABA)
+// =========================================================================
+function processarArquivoPlano(file) {
+  if (typeof XLSX === 'undefined') {
+    alert('Biblioteca SheetJS (XLSX) não carregou. Verifique a conexão ou recarregue com Ctrl+Shift+R.');
+    setPasso("Erro: SheetJS não carregou.", "Erro");
+    return;
+  }
 
-    @media (max-width: 1320px) {
-      .kpi-grid {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+  setPasso(`Lendo arquivo "${file.name}"...`, "Lendo...");
+  const reader = new FileReader();
+
+  reader.onerror = () => {
+    setPasso("Erro ao ler o arquivo no navegador.", "Erro");
+  };
+
+  reader.onload = (evt) => {
+    setTimeout(() => {
+      try {
+        const buffer = evt.target.result;
+        const metaWb = XLSX.read(buffer, { type: 'array', bookSheets: true });
+        const sheetNames = metaWb.SheetNames || [];
+        const sheetName = sheetNames.find(n => normalizeKey(n).includes('programacao fornos'))
+          || sheetNames.find(n => normalizeKey(n).includes('forno'))
+          || sheetNames[0];
+
+        setPasso(`Extraindo guia "${sheetName}"...`, "Lendo...");
+        const wb = XLSX.read(buffer, { type: 'array', sheets: [sheetName] });
+        const ws = wb.Sheets[sheetName];
+        const matrix = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+
+        let headerIdx = matrix.findIndex(row =>
+          row.some(cell => normalizeKey(cell) === 'local') &&
+          row.some(cell => normalizeKey(cell) === 'sku')
+        );
+
+        if (headerIdx === -1) {
+          alert('Não encontrei os cabeçalhos "LOCAL" e "SKU" na guia "' + sheetName + '".');
+          setPasso(`Cabeçalhos LOCAL/SKU não encontrados em "${sheetName}".`, "Erro");
+          return;
+        }
+
+        const rawHeaders = matrix[headerIdx];
+        const headers = rawHeaders.map(h => normalizeKey(h));
+
+        const col = {
+          local: headers.findIndex(h => h === 'local'),
+          maq: headers.findIndex(h => h === 'maq'),
+          art: headers.findIndex(h => h === 'art.' || h === 'art'),
+          inicio: headers.findIndex(h => h === 'inicio'),
+          fim: headers.findIndex(h => h === 'fim'),
+          ordem: headers.findIndex(h => h === 'ordem'),
+          sku: headers.findIndex(h => h === 'sku'),
+          descricao: headers.findIndex(h => h === 'descricao'),
+          classe: headers.findIndex(h => h === 'classe'),
+          tipo: headers.findIndex(h => h === 'tipo'),
+          totalCxPl: headers.findIndex(h => h.includes('total programado cx') || h.includes('total programado cx/pl')),
+          totalDzs: headers.findIndex(h => h.includes('total programado dz')),
+          pendenteCxPl: headers.findIndex(h => h.includes('pendente cx')),
+          obs: headers.findIndex(h => h === 'obs')
+        };
+
+        const dayCols = [];
+        for (let c = 0; c < rawHeaders.length; c++) {
+          const iso = parseExcelDate(rawHeaders[c]);
+          if (iso && c !== col.inicio && c !== col.fim) {
+            dayCols.push({ colIdx: c, dataIso: iso });
+          }
+        }
+
+        const dateSet = new Set(dayCols.map(d => d.dataIso));
+        const parsedRows = [];
+
+        for (let i = headerIdx + 1; i < matrix.length; i++) {
+          const r = matrix[i];
+          const sku = String(r[col.sku] || '').trim();
+          const descricao = String(r[col.descricao] || '').trim();
+          const local = String(r[col.local] || '').trim();
+
+          if (!sku && !descricao) continue;
+          if (!local && !sku) continue;
+
+          const maq = String(r[col.maq] || '').trim();
+          const art = String(r[col.art] || '').trim();
+          const inicioIso = parseExcelDate(r[col.inicio]) || 'SEM_DATA';
+          const fimIso = parseExcelDate(r[col.fim]) || 'SEM_DATA';
+          if (inicioIso !== 'SEM_DATA') dateSet.add(inicioIso);
+          if (fimIso !== 'SEM_DATA') dateSet.add(fimIso);
+
+          const ordem = String(r[col.ordem] || '').trim();
+          const classe = String(r[col.classe] || '').trim().toUpperCase();
+          const tipo = String(r[col.tipo] || '').trim().toUpperCase();
+
+          const totalOrdem = col.totalCxPl >= 0 ? parseNumber(r[col.totalCxPl]) : 0;
+          const totalDzs = col.totalDzs >= 0 ? parseNumber(r[col.totalDzs]) : 0;
+          const pendente = col.pendenteCxPl >= 0 ? parseNumber(r[col.pendenteCxPl]) : totalOrdem;
+          const obs = col.obs >= 0 ? String(r[col.obs] || '').trim() : '';
+
+          const dailyMap = {};
+          dayCols.forEach(dc => {
+            const val = parseNumber(r[dc.colIdx]);
+            if (val > 0) {
+              dailyMap[dc.dataIso] = val;
+            }
+          });
+
+          const realSap = 0;
+          const pctOrdem = totalOrdem > 0 ? Math.min(100, Math.round((realSap / totalOrdem) * 100)) : 0;
+          const programadoZero = totalOrdem <= 0 && Object.keys(dailyMap).length === 0;
+          const foraDoProgramado = classe === 'SEMI' && programadoZero && realSap > 0;
+
+          const rowObj = {
+            rowIndex: i + 1,
+            local,
+            maq,
+            art,
+            inicioIso,
+            fimIso,
+            ordem,
+            sku,
+            descricao,
+            classe,
+            tipo,
+            totalOrdem,
+            totalDzs,
+            realSap,
+            pendente,
+            pctOrdem,
+            foraDoProgramado,
+            obs,
+            dailyMap
+          };
+          rowObj.periodoInfo = computeRowPeriodoInfo(rowObj);
+          parsedRows.push(rowObj);
+        }
+
+        rawRows = parsedRows;
+        availableDates = Array.from(dateSet).sort();
+
+        document.getElementById('cardPlano').classList.add('loaded');
+        document.getElementById('planoFileName').textContent = `${file.name} • Guia "${sheetName}" (${rawRows.length} itens)`;
+        document.getElementById('planoStatus').textContent = 'Carregado ✓';
+
+        popularFiltrosDinamicos();
+        updateKpisAndCounts();
+        renderTable();
+
+        const assinatura = `${file.name}_${file.size}_${parsedRows.length}`;
+        if (assinatura !== lastUploadedSignature) {
+          lastUploadedSignature = assinatura;
+          setPasso(`Carregado (${rawRows.length} itens). Sincronizando nuvem...`, 'Carregado ✓');
+          savePlanoToCloud(file.name, sheetName, parsedRows);
+        } else {
+          setPasso(`Carregado (${rawRows.length} itens).`, 'Carregado ✓');
+        }
+      } catch (err) {
+        console.error(err);
+        alert('Erro ao ler a planilha: ' + err.message);
+        setPasso("Erro ao processar: " + err.message, "Erro");
       }
+    }, 30);
+  };
+
+  reader.readAsArrayBuffer(file);
+}
+
+// =========================================================================
+// FIREBASE FIRESTORE
+// =========================================================================
+async function savePlanoToCloud(fileName, sheetName, rows) {
+  if (!db) return;
+  const badge = document.getElementById('cloudBadge');
+  const meta = document.getElementById('planoCloudMeta');
+  badge.className = "cloud-badge syncing";
+  badge.textContent = "🔄 Salvando na nuvem...";
+
+  try {
+    const CHUNK_SIZE = 500;
+    const totalChunks = Math.ceil(rows.length / CHUNK_SIZE) || 1;
+    const nowStr = getNowBR();
+
+    for (let c = 0; c < totalChunks; c++) {
+      const slice = rows.slice(c * CHUNK_SIZE, (c + 1) * CHUNK_SIZE);
+      await db.collection(COLLECTION_NAME).doc(`plano_chunk_${c}`).set({ rows: slice });
     }
 
-    @media (max-width: 768px) {
-      .kpi-grid {
-        grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    await db.collection(COLLECTION_NAME).doc("plano_meta").set({
+      fileName,
+      sheetName,
+      updatedAt: nowStr,
+      totalRows: rows.length,
+      totalChunks
+    });
+
+    badge.className = "cloud-badge online";
+    badge.textContent = "☁️ Nuvem Sincronizada";
+    if (meta) meta.textContent = `☁️ Salvo na nuvem em ${nowStr}`;
+  } catch (err) {
+    console.error("Erro ao salvar na nuvem:", err);
+    badge.className = "cloud-badge offline";
+    badge.textContent = "⚠️ Modo Local (erro nuvem)";
+    if (meta) meta.textContent = `Erro nuvem: ${err.code || err.message}`;
+  }
+}
+
+async function initCloudSync() {
+  const badge = document.getElementById('cloudBadge');
+  if (typeof firebase === 'undefined') {
+    badge.className = "cloud-badge offline";
+    badge.textContent = "⚠️ Modo Local";
+    return;
+  }
+
+  try {
+    if (!firebase.apps.length) {
+      firebase.initializeApp(firebaseConfig);
+    }
+    db = firebase.firestore();
+
+    const metaSnap = await db.collection(COLLECTION_NAME).doc("plano_meta").get();
+    if (metaSnap.exists) {
+      const meta = metaSnap.data();
+      let allRows = [];
+      for (let c = 0; c < (meta.totalChunks || 1); c++) {
+        const chunkSnap = await db.collection(COLLECTION_NAME).doc(`plano_chunk_${c}`).get();
+        if (chunkSnap.exists) {
+          allRows = allRows.concat(chunkSnap.data().rows || []);
+        }
       }
+
+      if (allRows.length > 0 && rawRows.length === 0) {
+        const dateSet = new Set();
+        rawRows = allRows.map(r => {
+          const dailyMap = r.dailyMap || {};
+          Object.keys(dailyMap).forEach(d => dateSet.add(d));
+          if (r.inicioIso && r.inicioIso !== 'SEM_DATA') dateSet.add(r.inicioIso);
+          if (r.fimIso && r.fimIso !== 'SEM_DATA') dateSet.add(r.fimIso);
+          const programadoZero = (r.totalOrdem || 0) <= 0 && Object.keys(dailyMap).length === 0;
+          const foraDoProgramado = r.classe === 'SEMI' && programadoZero && (r.realSap || 0) > 0;
+          const rowObj = {
+            ...r,
+            dailyMap,
+            foraDoProgramado
+          };
+          rowObj.periodoInfo = computeRowPeriodoInfo(rowObj);
+          return rowObj;
+        });
+        availableDates = Array.from(dateSet).sort();
+
+        document.getElementById('cardPlano').classList.add('loaded');
+        document.getElementById('planoFileName').textContent = `${meta.fileName} • Guia "${meta.sheetName || 'Programação fornos'}" (${rawRows.length} itens)`;
+        document.getElementById('planoCloudMeta').textContent = `☁️ Carregado da nuvem (${meta.updatedAt})`;
+        document.getElementById('planoStatus').textContent = 'Na Nuvem ✓';
+
+        popularFiltrosDinamicos();
+        updateKpisAndCounts();
+        renderTable();
+      }
+    } else {
+      document.getElementById('planoCloudMeta').textContent = "Nenhuma planilha salva ainda. Selecione o Excel acima.";
     }
 
-    .kpi-card {
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 13px 14px;
-      box-shadow: var(--shadow-sm);
-      min-width: 0;
-      border-top: 3px solid var(--border-strong);
-    }
+    badge.className = "cloud-badge online";
+    badge.textContent = "☁️ Nuvem Conectada";
+  } catch (err) {
+    console.error("Erro ao conectar Firebase:", err);
+    badge.className = "cloud-badge offline";
+    badge.textContent = "⚠️ Modo Local";
+  }
+}
 
-    .kpi-card.kpi-semi { border-top-color: var(--purple); }
-    .kpi-card.kpi-acab { border-top-color: var(--accent); }
-    .kpi-card.kpi-real { border-top-color: var(--success); background: #f8fffc; }
+// =========================================================================
+// CÁLCULOS DE PERÍODO (PEC), TOTAL ORDEM (CX/PL), CARDS E TABELA
+// =========================================================================
+function computeRowPeriodoInfo(row) {
+  const entries = Object.entries(row.dailyMap || {}).sort((a, b) => a[0].localeCompare(b[0]));
 
-    .kpi-label {
-      font-size: 0.67rem;
-      color: var(--text-muted);
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.02em;
-      line-height: 1.3;
-    }
+  let startIso = row.inicioIso && row.inicioIso !== 'SEM_DATA' ? row.inicioIso : null;
+  let endIso = row.fimIso && row.fimIso !== 'SEM_DATA' ? row.fimIso : null;
 
-    .kpi-value {
-      font-size: 1.26rem;
-      font-weight: 800;
-      margin: 6px 0 3px;
-      color: var(--text-main);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
+  if (!startIso && entries.length > 0) startIso = entries[0][0];
+  if (!endIso && entries.length > 0) endIso = entries[entries.length - 1][0];
+  if (startIso && endIso && startIso > endIso) {
+    const tmp = startIso;
+    startIso = endIso;
+    endIso = tmp;
+  }
 
-    .kpi-sub {
-      font-size: 0.71rem;
-      color: var(--text-muted);
-      font-weight: 500;
-      line-height: 1.3;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
+  let somaPeriodoPec = 0;
+  entries.forEach(([iso, qtd]) => {
+    const dentroInicio = !startIso || iso >= startIso;
+    const dentroFim = !endIso || iso <= endIso;
+    if (dentroInicio && dentroFim) {
+      somaPeriodoPec += qtd;
     }
+  });
 
-    .search-panel {
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 13px 18px;
-      margin-bottom: 14px;
-      box-shadow: var(--shadow-sm);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 12px;
-    }
+  if (somaPeriodoPec === 0 && entries.length > 0 && !startIso && !endIso) {
+    somaPeriodoPec = entries.reduce((acc, [, v]) => acc + v, 0);
+  }
 
-    .search-box {
-      flex: 1;
-      min-width: 240px;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      background: var(--bg-subtle);
-      border: 1.5px solid var(--border-strong);
-      border-radius: 10px;
-      padding: 9px 14px;
-      transition: 0.15s;
-    }
+  const labelPeriodo = (startIso && endIso)
+    ? `${formatDateBR(startIso)} a ${formatDateBR(endIso)}`
+    : 'Período inteiro';
 
-    .search-box:focus-within {
-      border-color: var(--accent);
-      background: #fff;
-      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
-    }
+  return { somaPeriodoPec, labelPeriodo, startIso, endIso };
+}
 
-    .search-box input {
-      border: none;
-      background: transparent;
-      width: 100%;
-      font-size: 0.88rem;
-      font-weight: 500;
-      color: var(--text-main);
-      outline: none;
-    }
+function getRowPeriodoInfo(row) {
+  return row.periodoInfo || computeRowPeriodoInfo(row);
+}
 
-    .btn-clear-search {
-      background: #e2e8f0;
-      color: #475569;
-      border: none;
-      border-radius: 6px;
-      padding: 4px 9px;
-      font-size: 0.74rem;
-      font-weight: 700;
-      cursor: pointer;
-      display: none;
-    }
-    .btn-clear-search:hover { background: #cbd5e1; color: var(--text-main); }
+function rowCoversDate(row, targetIso) {
+  if (!targetIso || targetIso === 'TODAS') return true;
+  const pInfo = getRowPeriodoInfo(row);
+  if (pInfo.startIso && pInfo.endIso) {
+    return targetIso >= pInfo.startIso && targetIso <= pInfo.endIso;
+  }
+  if (pInfo.startIso) return targetIso >= pInfo.startIso;
+  if (pInfo.endIso) return targetIso <= pInfo.endIso;
+  return Boolean(row.dailyMap && row.dailyMap[targetIso] > 0);
+}
 
-    .search-actions {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-    }
+function popularFiltrosDinamicos() {
+  const locais = Array.from(new Set(rawRows.map(r => r.local).filter(Boolean))).sort();
+  const tipos = Array.from(new Set(rawRows.map(r => r.tipo).filter(Boolean))).sort();
 
-    .search-actions select {
-      background: var(--bg-subtle);
-      border: 1px solid var(--border-strong);
-      color: var(--text-main);
-      padding: 9px 12px;
-      border-radius: 10px;
-      font-size: 0.82rem;
-      font-weight: 600;
-      outline: none;
-      cursor: pointer;
-    }
+  const selLocal = document.getElementById('filterLocal');
+  if (selLocal && locais.length > 0) {
+    selLocal.innerHTML = `<option value="TODOS">Local: Todos</option>` +
+      locais.map(l => `<option value="${escapeHtml(l)}">${escapeHtml(l)}</option>`).join('');
+  }
 
-    .search-counter {
-      font-size: 0.79rem;
-      font-weight: 600;
-      color: var(--text-muted);
-      padding: 0 4px;
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
+  const selTipo = document.getElementById('filterTipo');
+  if (selTipo && tipos.length > 0) {
+    selTipo.innerHTML = `<option value="TODOS">Tipo: Todos</option>` +
+      tipos.map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join('');
+  }
 
-    .periodo-pill {
-      background: var(--accent-soft);
-      color: var(--accent);
-      border: 1px solid #bfdbfe;
-      padding: 3px 9px;
-      border-radius: 999px;
-      font-size: 0.75rem;
-      font-weight: 800;
-      white-space: nowrap;
-    }
+  const selData = document.getElementById('filterDataDia');
+  if (selData) {
+    const atual = selData.value || 'TODAS';
+    selData.innerHTML = `<option value="TODAS">Data: Todas</option>` +
+      availableDates.map(iso => `<option value="${iso}">${formatDateBR(iso)}</option>`).join('');
+    selData.value = Array.from(selData.options).some(o => o.value === atual) ? atual : 'TODAS';
+  }
+}
 
-    .toolbar {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: nowrap;
-      gap: 10px;
-      margin-bottom: 14px;
-      background: var(--bg-card);
-      padding: 6px 10px;
-      border-radius: 12px;
-      border: 1px solid var(--border);
-      box-shadow: var(--shadow-sm);
-      overflow-x: auto;
-    }
+function updateKpisAndCounts() {
+  const semiRows = rawRows.filter(r => r.classe === 'SEMI');
+  const acabRows = rawRows.filter(r => r.classe === 'ACAB');
+  const foraProgRows = rawRows.filter(r => r.foraDoProgramado);
 
-    .tabs-left {
-      display: flex;
-      gap: 5px;
-      align-items: center;
-      flex-wrap: nowrap;
-    }
+  const totalSemiPl = semiRows.reduce((acc, r) => acc + r.totalOrdem, 0);
+  const totalAcabCx = acabRows.reduce((acc, r) => acc + r.totalOrdem, 0);
+  const totalSemiDz = semiRows.reduce((acc, r) => acc + r.totalDzs, 0);
+  const totalAcabDz = acabRows.reduce((acc, r) => acc + r.totalDzs, 0);
+  const realSemiDz = 0;
+  const realAcabDz = 0;
 
-    .tab-btn {
-      background: transparent;
-      border: none;
-      color: var(--text-muted);
-      padding: 7px 11px;
-      border-radius: 8px;
-      font-size: 0.79rem;
-      font-weight: 600;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      transition: 0.15s;
-      white-space: nowrap;
-    }
+  document.getElementById('kpiSemiPl').textContent = `${formatQty(totalSemiPl, 0)} pl`;
+  document.getElementById('kpiSemiPlSub').textContent = `${semiRows.length} itens Semi-Acabado`;
 
-    .tab-btn:hover { background: var(--bg-base); color: var(--text-main); }
-    .tab-btn.active { background: var(--accent); color: #ffffff; }
+  document.getElementById('kpiAcabCx').textContent = `${formatQty(totalAcabCx, 0)} cx`;
+  document.getElementById('kpiAcabCxSub').textContent = `${acabRows.length} itens Acabado`;
 
-    .tab-count {
-      background: rgba(15, 23, 42, 0.08);
-      padding: 2px 6px;
-      border-radius: 999px;
-      font-size: 0.7rem;
-      font-weight: 700;
-    }
-    .tab-btn.active .tab-count { background: rgba(255, 255, 255, 0.22); color: #fff; }
+  document.getElementById('kpiSemiDz').textContent = `${formatQty(totalSemiDz, 0)} dz`;
+  document.getElementById('kpiAcabDz').textContent = `${formatQty(totalAcabDz, 0)} dz`;
 
-    .tab-quick-search {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      background: var(--bg-subtle);
-      border: 1.5px solid var(--border-strong);
-      border-radius: 8px;
-      padding: 5px 9px;
-      margin-left: 2px;
-      transition: 0.15s;
-      flex-shrink: 0;
-    }
-    .tab-quick-search:focus-within {
-      border-color: var(--accent);
-      background: #ffffff;
-      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12);
-    }
-    .tab-quick-search input {
-      border: none;
-      background: transparent;
-      font-size: 0.78rem;
-      font-weight: 600;
-      color: var(--text-main);
-      width: 175px;
-      outline: none;
-    }
-    .tab-quick-clear {
-      border: none;
-      background: #e2e8f0;
-      color: #475569;
-      border-radius: 4px;
-      padding: 1px 5px;
-      font-size: 0.68rem;
-      font-weight: 700;
-      cursor: pointer;
-      display: none;
-    }
+  document.getElementById('kpiRealSemiDz').textContent = `${formatQty(realSemiDz, 0)} dz`;
+  document.getElementById('kpiRealAcabDz').textContent = `${formatQty(realAcabDz, 0)} dz`;
 
-    .export-group {
-      display: flex;
-      gap: 6px;
-      flex-wrap: nowrap;
-      align-items: center;
-      flex-shrink: 0;
-    }
+  document.getElementById('cntTodas').textContent = rawRows.length;
+  document.getElementById('cntAcab').textContent = acabRows.length;
+  document.getElementById('cntSemi').textContent = semiRows.length;
+  document.getElementById('cntForaProg').textContent = foraProgRows.length;
+}
 
-    .btn-export {
-      border: 1px solid transparent;
-      padding: 7px 10px;
-      border-radius: 8px;
-      font-size: 0.76rem;
-      font-weight: 700;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      transition: 0.15s;
-      white-space: nowrap;
-    }
+function getCombinedSearchTerms() {
+  const q1 = normalizeKey(searchInput.value);
+  const q2 = quickOrderInput ? normalizeKey(quickOrderInput.value) : '';
+  const combined = [q1, q2].filter(Boolean).join(',');
+  return combined.split(/[,;]+/).map(t => t.trim()).filter(Boolean);
+}
 
-    .btn-export-all { background: var(--info-bg); color: #075985; border-color: var(--info-border); }
-    .btn-export-all:hover { background: #e0f2fe; }
+function getFilteredRows() {
+  const terms = getCombinedSearchTerms();
+  const localFilter = document.getElementById('filterLocal').value;
+  const classFilter = document.getElementById('filterClass').value;
+  const tipoFilter = document.getElementById('filterTipo').value;
+  const dateFilter = document.getElementById('filterDataDia') ? document.getElementById('filterDataDia').value : 'TODAS';
 
-    .btn-export-pending { background: var(--warning-bg); color: #92400e; border-color: var(--warning-border); }
-    .btn-export-pending:hover { background: #fef3c7; }
+  return rawRows.filter(r => {
+    if (currentTab === 'acab' && r.classe !== 'ACAB') return false;
+    if (currentTab === 'semi' && r.classe !== 'SEMI') return false;
+    if (currentTab === 'fora_prog' && !r.foraDoProgramado) return false;
 
-    .btn-export-done { background: var(--success-bg); color: #065f46; border-color: var(--success-border); }
-    .btn-export-done:hover { background: #d1fae5; }
+    if (localFilter !== 'TODOS' && r.local !== localFilter) return false;
+    if (classFilter !== 'TODOS' && r.classe !== classFilter) return false;
+    if (tipoFilter !== 'TODOS' && r.tipo !== tipoFilter) return false;
+    if (!rowCoversDate(r, dateFilter)) return false;
 
-    .order-timeline-card {
-      background: var(--bg-card);
-      border: 1.5px solid #bfdbfe;
-      border-radius: 14px;
-      padding: 14px 18px;
-      margin-bottom: 14px;
-      box-shadow: var(--shadow-sm);
-      display: none;
+    if (terms.length > 0) {
+      const hay = normalizeKey(`${r.local} ${r.maq} ${r.art} ${r.ordem} ${r.sku} ${r.descricao} ${r.classe} ${r.tipo}`);
+      const matched = terms.some(term => hay.includes(term));
+      if (!matched) return false;
     }
-    .order-timeline-card.visible { display: block; }
-    .timeline-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-bottom: 10px;
-      padding-bottom: 8px;
-      border-bottom: 1px solid var(--border);
-    }
-    .timeline-title {
-      font-size: 0.86rem;
-      font-weight: 800;
-      color: var(--accent);
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-    .timeline-stats {
-      font-size: 0.78rem;
-      font-weight: 700;
-      color: var(--text-main);
-      background: var(--accent-soft);
-      padding: 4px 10px;
-      border-radius: 8px;
-    }
-    .timeline-chips {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-    .timeline-chip {
-      background: var(--bg-subtle);
-      border: 1px solid var(--border-strong);
-      border-radius: 10px;
-      padding: 7px 11px;
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-      min-width: 130px;
-      border-left: 3.5px solid var(--accent);
-    }
-    .timeline-chip-date {
-      font-size: 0.74rem;
-      font-weight: 800;
-      color: var(--text-main);
-    }
-    .timeline-chip-qty {
-      font-size: 0.8rem;
-      font-weight: 700;
-      color: var(--accent);
-    }
+    return true;
+  });
+}
 
-    .table-wrap {
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      overflow-x: auto;
-      box-shadow: var(--shadow-sm);
-    }
+function renderTimelineSummary(filtered) {
+  const card = document.getElementById('orderTimelineCard');
+  const titleEl = document.getElementById('timelineTitle');
+  const statsEl = document.getElementById('timelineStats');
+  const chipsEl = document.getElementById('timelineChips');
 
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.8rem;
-      text-align: left;
-    }
+  const terms = getCombinedSearchTerms();
+  const dateFilter = document.getElementById('filterDataDia') ? document.getElementById('filterDataDia').value : 'TODAS';
 
-    th {
-      background: var(--bg-subtle);
-      color: var(--text-muted);
-      font-weight: 700;
-      font-size: 0.7rem;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      padding: 11px 9px;
-      border-bottom: 1px solid var(--border);
-      white-space: nowrap;
-    }
+  if ((terms.length === 0 && dateFilter === 'TODAS') || filtered.length === 0) {
+    card.classList.remove('visible');
+    return;
+  }
 
-    td {
-      padding: 9px 9px;
-      border-bottom: 1px solid var(--border);
-      vertical-align: middle;
-    }
+  const somaPeriodoPecFiltro = filtered.reduce((s, r) => s + getRowPeriodoInfo(r).somaPeriodoPec, 0);
+  const somaMesCxPlFiltro = filtered.reduce((s, r) => s + r.totalOrdem, 0);
+  const somaDzFiltro = filtered.reduce((s, r) => s + r.totalDzs, 0);
 
-    tr:last-child td { border-bottom: none; }
-    tr:hover td { background: #f8fafc; }
+  const byDate = new Map();
+  filtered.forEach(r => {
+    Object.entries(r.dailyMap || {}).forEach(([iso, qtd]) => {
+      if (dateFilter !== 'TODAS' && iso !== dateFilter) return;
+      byDate.set(iso, (byDate.get(iso) || 0) + qtd);
+    });
+  });
 
-    .mono { font-variant-numeric: tabular-nums; font-weight: 600; }
+  const diasOrdenados = Array.from(byDate.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+  const intervaloTexto = dateFilter !== 'TODAS'
+    ? `Data ${formatDateBR(dateFilter)}`
+    : diasOrdenados.length > 0
+      ? `${formatDateBR(diasOrdenados[0][0])} a ${formatDateBR(diasOrdenados[diasOrdenados.length - 1][0])}`
+      : 'Período inteiro';
 
-    .pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 3px 8px;
-      border-radius: 999px;
-      font-size: 0.71rem;
-      font-weight: 700;
-      white-space: nowrap;
-    }
+  const rotuloFiltro = terms.length > 0 ? `"${terms.join(', ')}"` : intervaloTexto;
+  titleEl.textContent = `📅 Programação Período (pec) (${intervaloTexto}) — ${rotuloFiltro} (${filtered.length} itens)`;
+  statsEl.textContent = `Prog. Período (pec): ${formatQty(somaPeriodoPecFiltro, 0)} • Total Ordem (CX/PL): ${formatQty(somaMesCxPlFiltro, 0)} • Dúzias: ${formatQty(somaDzFiltro, 0)} dz`;
 
-    .pill-semi { background: var(--purple-bg); color: var(--purple); border: 1px solid var(--purple-border); }
-    .pill-acab { background: var(--accent-soft); color: var(--accent); border: 1px solid #bfdbfe; }
-    .pill-tipo { background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; }
-    .pill-local-fria { background: var(--info-bg); color: var(--info); border: 1px solid var(--info-border); }
-    .pill-local-forno { background: var(--warning-bg); color: var(--warning); border: 1px solid var(--warning-border); }
-
-    .date-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 3px 8px;
-      border-radius: 7px;
-      font-size: 0.76rem;
-      font-weight: 700;
-      background: var(--bg-subtle);
-      border: 1px solid var(--border-strong);
-      color: var(--text-main);
-      white-space: nowrap;
-    }
-
-    .progress-bar {
-      width: 72px;
-      height: 6px;
-      background: #e2e8f0;
-      border-radius: 999px;
-      overflow: hidden;
-      margin-top: 4px;
-    }
-    .progress-fill { height: 100%; border-radius: 999px; }
-
-    .empty-state {
-      text-align: center;
-      padding: 54px 20px;
-      color: var(--text-muted);
-    }
-  </style>
-</head>
-<body>
-
-  <header class="topbar">
-    <div class="brand">
-      <h1>Controle de Produção — Escolha <span class="badge-area">PROGRAMAÇÃO FORNOS</span></h1>
-      <p>Acompanhamento da Programação de Fornos & Área Fria (Acabado & Semi-Acabado)</p>
-    </div>
-    <div class="controls-top">
-      <div class="cloud-badge" id="cloudBadge">☁️ Verificando nuvem...</div>
-    </div>
-  </header>
-
-  <section class="upload-grid">
-    <div class="upload-card" id="cardPlano" onclick="abrirSeletor('inputPlano')">
-      <div class="upload-info">
-        <h3>1. Programação de Fornos (Guia "Programação fornos")</h3>
-        <p id="planoFileName">Clique ou arraste a planilha de distribuição (.xlsx)</p>
-        <div class="upload-meta" id="planoCloudMeta">Pronto para importar</div>
+  if (diasOrdenados.length === 0) {
+    chipsEl.innerHTML = `<span style="font-size:0.78rem; color:var(--text-muted);">Sem quantidades diárias lançadas para este filtro.</span>`;
+  } else {
+    chipsEl.innerHTML = diasOrdenados.map(([iso, qtd]) => `
+      <div class="timeline-chip">
+        <div class="timeline-chip-date">${formatDateBR(iso)}</div>
+        <div class="timeline-chip-qty">${formatQty(qtd, 0)}</div>
       </div>
-      <span class="upload-status" id="planoStatus">Selecionar</span>
-      <input type="file" id="inputPlano" class="file-input-invisible" accept=".xlsx,.xls,.csv" />
-    </div>
+    `).join('');
+  }
 
-    <div class="upload-card disabled-card" id="cardSap" title="Integração com relatório SAP (COOIS) será ativada na próxima etapa">
-      <div class="upload-info">
-        <h3>2. Apontamento SAP (COOIS) — Em breve</h3>
-        <p id="sapFileName">Etapa 2: Cruzamento de realizado SAP será habilitado depois</p>
-        <div class="upload-meta" id="sapCloudMeta" style="color: var(--text-muted);">Aguardando estruturação inicial</div>
-      </div>
-      <span class="upload-status" id="sapStatus">Em breve</span>
-    </div>
-  </section>
+  card.classList.add('visible');
+}
 
-  <!-- 6 Cards Principais -->
-  <section class="kpi-grid">
-    <div class="kpi-card kpi-semi">
-      <div class="kpi-label">Total Programado Semi - Acabado PL</div>
-      <div class="kpi-value mono" style="color: var(--purple);" id="kpiSemiPl">0</div>
-      <div class="kpi-sub" id="kpiSemiPlSub">0 itens Semi-Acabado</div>
-    </div>
+function renderTable() {
+  const tbody = document.getElementById('tableBody');
+  const filtered = getFilteredRows();
 
-    <div class="kpi-card kpi-acab">
-      <div class="kpi-label">Total Programado - Acabado = CX</div>
-      <div class="kpi-value mono" style="color: var(--accent);" id="kpiAcabCx">0</div>
-      <div class="kpi-sub" id="kpiAcabCxSub">0 itens Acabado</div>
-    </div>
+  renderTimelineSummary(filtered);
 
-    <div class="kpi-card kpi-semi">
-      <div class="kpi-label">Total Programado Semi - Acabado DZ</div>
-      <div class="kpi-value mono" style="color: var(--purple);" id="kpiSemiDz">0</div>
-      <div class="kpi-sub">Total programado dzs (SEMI)</div>
-    </div>
+  const counterEl = document.getElementById('searchCounter');
+  if (rawRows.length > 0) {
+    const somaProgPeriodoPec = filtered.reduce((acc, r) => acc + getRowPeriodoInfo(r).somaPeriodoPec, 0);
+    const somaProgMesCxPl = filtered.reduce((acc, r) => acc + r.totalOrdem, 0);
+    counterEl.innerHTML = `
+      <span>${filtered.length} itens</span>
+      <span class="periodo-pill">Prog. Período (pec): ${formatQty(somaProgPeriodoPec, 0)}</span>
+      <span>• Total Ordem (CX/PL): <strong>${formatQty(somaProgMesCxPl, 0)}</strong></span>
+    `;
+  } else {
+    counterEl.textContent = '';
+  }
 
-    <div class="kpi-card kpi-acab">
-      <div class="kpi-label">Total Programado - Acabado = DZ</div>
-      <div class="kpi-value mono" style="color: var(--accent);" id="kpiAcabDz">0</div>
-      <div class="kpi-sub">Total programado dzs (ACAB)</div>
-    </div>
+  if (filtered.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="14" class="empty-state">Nenhum item encontrado com os filtros atuais.</td></tr>`;
+    return;
+  }
 
-    <div class="kpi-card kpi-real">
-      <div class="kpi-label">Realizado Semi - Acabado DZ</div>
-      <div class="kpi-value mono" style="color: var(--success);" id="kpiRealSemiDz">0</div>
-      <div class="kpi-sub">Aguardando integração COOIS</div>
-    </div>
+  tbody.innerHTML = filtered.map(r => {
+    const periodoInfo = getRowPeriodoInfo(r);
+    const progPeriodoPec = periodoInfo.somaPeriodoPec;
 
-    <div class="kpi-card kpi-real">
-      <div class="kpi-label">Realizado - Acabado = DZ</div>
-      <div class="kpi-value mono" style="color: var(--success);" id="kpiRealAcabDz">0</div>
-      <div class="kpi-sub">Aguardando integração COOIS</div>
-    </div>
-  </section>
+    const localBadge = normalizeKey(r.local).includes('forno')
+      ? `<span class="pill pill-local-forno">${escapeHtml(r.local)}</span>`
+      : `<span class="pill pill-local-fria">${escapeHtml(r.local || '—')}</span>`;
 
-  <section class="search-panel">
-    <div class="search-box">
-      <span style="font-size: 1rem;">🔍</span>
-      <input type="text" id="searchInput" placeholder="Pesquisar por Máquina, Artigo, Ordem, SKU ou Descrição... (separe por vírgula)" />
-      <button class="btn-clear-search" id="btnClearSearch" onclick="limparBusca()">Limpar ✕</button>
-    </div>
-    <div class="search-actions">
-      <span class="search-counter" id="searchCounter"></span>
-      <select id="filterLocal" onchange="renderTable()">
-        <option value="TODOS">Local: Todos</option>
-        <option value="Área Fria">Área Fria</option>
-        <option value="Forno">Forno</option>
-      </select>
-      <select id="filterClass" onchange="renderTable()">
-        <option value="TODOS">Classe: Todas (ACAB + SEMI)</option>
-        <option value="ACAB">Apenas ACAB (Acabado)</option>
-        <option value="SEMI">Apenas SEMI (Semi-Acabado)</option>
-      </select>
-      <select id="filterTipo" onchange="renderTable()">
-        <option value="TODOS">Tipo: Todos</option>
-        <option value="PL">PL</option>
-        <option value="AV">AV</option>
-        <option value="JG">JG</option>
-        <option value="TP">TP</option>
-      </select>
-    </div>
-  </section>
+    const classeBadge = r.classe === 'SEMI'
+      ? `<span class="pill pill-semi">SEMI</span>`
+      : `<span class="pill pill-acab">ACAB</span>`;
 
-  <!-- Barra única: Abas + Busca Rápida + Exportar na mesma linha -->
-  <section class="toolbar">
-    <div class="tabs-left" id="tabContainer">
-      <button class="tab-btn active" data-tab="todas">Todas <span class="tab-count" id="cntTodas">0</span></button>
-      <button class="tab-btn" data-tab="acab">🔵 Acabado (ACAB) <span class="tab-count" id="cntAcab">0</span></button>
-      <button class="tab-btn" data-tab="semi">🟣 Semi-Acabado (SEMI) <span class="tab-count" id="cntSemi">0</span></button>
-      <button class="tab-btn" data-tab="com_prog">📅 Programados <span class="tab-count" id="cntComProg">0</span></button>
-      <button class="tab-btn" data-tab="sem_prog">⚪ Sem Qtd <span class="tab-count" id="cntSemProg">0</span></button>
+    const tipoBadge = r.tipo
+      ? `<span class="pill pill-tipo">${escapeHtml(r.tipo)}</span>`
+      : `—`;
 
-      <div class="tab-quick-search" title="Digite um Artigo (ex: 9215), Máquina ou SKU para somar o período">
-        <span style="font-size: 0.78rem;">🔎</span>
-        <input type="text" id="quickOrderInput" placeholder="Buscar Artigo / Máq / SKU..." />
-        <button type="button" class="tab-quick-clear" id="btnClearQuickOrder" onclick="limparBuscaRapida()">✕</button>
-      </div>
-    </div>
+    const barColor = r.pctOrdem >= 100 ? 'var(--success)' : 'var(--accent)';
 
-    <div class="export-group">
-      <button class="btn-export btn-export-all" onclick="exportarExcel('todas')">⬇ Exportar Todas</button>
-      <button class="btn-export btn-export-pending" onclick="exportarExcel('acab')">⬇ Exportar Acabados</button>
-      <button class="btn-export btn-export-done" onclick="exportarExcel('semi')">⬇ Exportar Semi-Acabados</button>
-    </div>
-  </section>
+    return `
+      <tr>
+        <td>${localBadge}</td>
+        <td class="mono" style="font-weight:700;">${escapeHtml(r.maq || '—')}</td>
+        <td class="mono">${escapeHtml(r.art || '—')}</td>
+        <td><span class="date-badge">${formatDateBR(r.inicioIso)}</span></td>
+        <td><span class="date-badge">${formatDateBR(r.fimIso)}</span></td>
+        <td class="mono">${escapeHtml(r.ordem || '—')}</td>
+        <td>
+          <div style="font-weight:700; color:var(--text-main);">${escapeHtml(r.sku)}</div>
+          <div style="font-size:0.75rem; color:var(--text-muted);">${escapeHtml(r.descricao)}</div>
+        </td>
+        <td>${classeBadge}</td>
+        <td>${tipoBadge}</td>
+        <td class="mono" style="color:${progPeriodoPec > 0 ? 'var(--accent)' : 'var(--text-muted)'}; font-weight:${progPeriodoPec > 0 ? '800' : '500'};" title="Período: ${escapeHtml(periodoInfo.labelPeriodo)}">
+          ${progPeriodoPec > 0 ? formatQty(progPeriodoPec, 0) : '—'}
+        </td>
+        <td class="mono" style="font-weight:800;">${formatQty(r.totalOrdem, 0)}</td>
+        <td class="mono" style="color:var(--info);">${formatQty(r.realSap, 0)}</td>
+        <td class="mono" style="color:var(--warning);">${formatQty(r.pendente, 0)}</td>
+        <td>
+          <div class="mono" style="font-size:0.76rem;">${r.pctOrdem}%</div>
+          <div class="progress-bar"><div class="progress-fill" style="width:${r.pctOrdem}%; background:${barColor};"></div></div>
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
 
-  <!-- Cartão Resumido: mostra os dias programados e a soma do período -->
-  <section class="order-timeline-card" id="orderTimelineCard">
-    <div class="timeline-header">
-      <div class="timeline-title" id="timelineTitle">📅 Programação por Período (pec)</div>
-      <div class="timeline-stats" id="timelineStats"></div>
-    </div>
-    <div class="timeline-chips" id="timelineChips"></div>
-  </section>
+function exportarExcel(tipo) {
+  if (rawRows.length === 0) {
+    return alert('Importe a planilha antes de exportar.');
+  }
 
-  <section class="table-wrap">
-    <table>
-      <thead>
-        <tr>
-          <th>Local</th>
-          <th>MAQ</th>
-          <th>ART</th>
-          <th>Início Data</th>
-          <th>Fim Data</th>
-          <th>Ordem</th>
-          <th>SKU + Descrição</th>
-          <th>Classe</th>
-          <th>Tipo</th>
-          <th>Prog. Período (pec)</th>
-          <th>Total Ordem (CX/PL)</th>
-          <th>Real. SAP</th>
-          <th>Pendente</th>
-          <th>Saldo</th>
-          <th>% Ordem</th>
-        </tr>
-      </thead>
-      <tbody id="tableBody">
-        <tr>
-          <td colspan="15" class="empty-state">
-            Importe a planilha de <strong>Distribuição (Guia "Programação fornos")</strong> acima para carregar o painel.
-          </td>
-        </tr>
-      </tbody>
-    </table>
-  </section>
+  let lista = rawRows;
+  let nomeAba = 'Programacao_Fornos_Todas';
 
-  <script src="app.js"></script>
-</body>
-</html>
+  if (tipo === 'acab') {
+    lista = rawRows.filter(r => r.classe === 'ACAB');
+    nomeAba = 'Acabados_ACAB';
+  } else if (tipo === 'semi') {
+    lista = rawRows.filter(r => r.classe === 'SEMI');
+    nomeAba = 'Semi_Acabados_SEMI';
+  }
+
+  const rows = lista.map(r => {
+    const pInfo = getRowPeriodoInfo(r);
+    return {
+      'Local': r.local,
+      'MAQ': r.maq,
+      'ART': r.art,
+      'Início Data': formatDateBR(r.inicioIso),
+      'Fim Data': formatDateBR(r.fimIso),
+      'Ordem': r.ordem || '-',
+      'SKU': r.sku,
+      'Descrição': r.descricao,
+      'Classe': r.classe,
+      'Tipo': r.tipo,
+      'Prog. Período (pec)': Number(pInfo.somaPeriodoPec.toFixed(2)),
+      'Total Ordem (CX/PL)': Number(r.totalOrdem.toFixed(2)),
+      'Total Dúzias (dz)': Number(r.totalDzs.toFixed(2)),
+      'Real. SAP': r.realSap,
+      'Pendente': Number(r.pendente.toFixed(2)),
+      '% Ordem': `${r.pctOrdem}%`
+    };
+  });
+
+  const ws = XLSX.utils.json_to_sheet(rows);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, nomeAba);
+
+  const dataArquivo = new Date().toISOString().split('T')[0];
+  XLSX.writeFile(wb, `Controle_Producao_Escolha_${nomeAba}_${dataArquivo}.xlsx`);
+}
+
+initCloudSync();
