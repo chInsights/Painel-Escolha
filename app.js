@@ -196,6 +196,10 @@ function getNowBR() {
   return new Date().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
 }
 
+function calcPendente(totalOrdem, realSap) {
+  return Math.max(0, Number(totalOrdem || 0) - Number(realSap || 0));
+}
+
 function processarArquivoPlano(file) {
   if (typeof XLSX === 'undefined') {
     alert('Biblioteca SheetJS (XLSX) não carregou. Verifique a conexão ou recarregue com Ctrl+Shift+R.');
@@ -252,7 +256,6 @@ function processarArquivoPlano(file) {
           tipo: headers.findIndex(h => h === 'tipo'),
           totalCxPl: headers.findIndex(h => h.includes('total programado cx') || h.includes('total programado cx/pl')),
           totalDzs: headers.findIndex(h => h.includes('total programado dz')),
-          pendenteCxPl: headers.findIndex(h => h.includes('pendente cx')),
           obs: headers.findIndex(h => h === 'obs')
         };
 
@@ -289,7 +292,6 @@ function processarArquivoPlano(file) {
 
           const totalOrdem = col.totalCxPl >= 0 ? parseNumber(r[col.totalCxPl]) : 0;
           const totalDzs = col.totalDzs >= 0 ? parseNumber(r[col.totalDzs]) : 0;
-          const pendente = col.pendenteCxPl >= 0 ? parseNumber(r[col.pendenteCxPl]) : totalOrdem;
           const obs = col.obs >= 0 ? String(r[col.obs] || '').trim() : '';
 
           const dailyMap = {};
@@ -301,6 +303,7 @@ function processarArquivoPlano(file) {
           });
 
           const realSap = 0;
+          const pendente = calcPendente(totalOrdem, realSap);
           const pctOrdem = totalOrdem > 0 ? Math.min(100, Math.round((realSap / totalOrdem) * 100)) : 0;
           const programadoZero = totalOrdem <= 0 && Object.keys(dailyMap).length === 0;
           const foraDoProgramado = classe === 'SEMI' && programadoZero && realSap > 0;
@@ -428,10 +431,16 @@ async function initCloudSync() {
           Object.keys(dailyMap).forEach(d => dateSet.add(d));
           if (r.inicioIso && r.inicioIso !== 'SEM_DATA') dateSet.add(r.inicioIso);
           if (r.fimIso && r.fimIso !== 'SEM_DATA') dateSet.add(r.fimIso);
-          const programadoZero = (r.totalOrdem || 0) <= 0 && Object.keys(dailyMap).length === 0;
-          const foraDoProgramado = r.classe === 'SEMI' && programadoZero && (r.realSap || 0) > 0;
+          const totalOrdem = Number(r.totalOrdem || 0);
+          const realSap = Number(r.realSap || 0);
+          const pendente = calcPendente(totalOrdem, realSap);
+          const programadoZero = totalOrdem <= 0 && Object.keys(dailyMap).length === 0;
+          const foraDoProgramado = r.classe === 'SEMI' && programadoZero && realSap > 0;
           const rowObj = {
             ...r,
+            totalOrdem,
+            realSap,
+            pendente,
             dailyMap,
             foraDoProgramado
           };
@@ -677,6 +686,7 @@ function renderTable() {
   tbody.innerHTML = filtered.map(r => {
     const periodoInfo = getRowPeriodoInfo(r);
     const progPeriodoDz = periodoInfo.somaPeriodoDz;
+    const pendenteVal = calcPendente(r.totalOrdem, r.realSap);
 
     const localBadge = normalizeKey(r.local).includes('forno')
       ? `<span class="pill pill-local-forno">${escapeHtml(r.local)}</span>`
@@ -711,7 +721,7 @@ function renderTable() {
         </td>
         <td class="mono" style="font-weight:800;">${formatQty(r.totalOrdem, 0)}</td>
         <td class="mono" style="color:var(--info);">${formatQty(r.realSap, 0)}</td>
-        <td class="mono" style="color:var(--warning);">${formatQty(r.pendente, 0)}</td>
+        <td class="mono" style="color:var(--warning);">${formatQty(pendenteVal, 0)}</td>
         <td>
           <div class="mono" style="font-size:0.76rem;">${r.pctOrdem}%</div>
           <div class="progress-bar"><div class="progress-fill" style="width:${r.pctOrdem}%; background:${barColor};"></div></div>
@@ -739,6 +749,7 @@ function exportarExcel(tipo) {
 
   const rows = lista.map(r => {
     const pInfo = getRowPeriodoInfo(r);
+    const pendenteVal = calcPendente(r.totalOrdem, r.realSap);
     return {
       'Local': r.local,
       'MAQ': r.maq,
@@ -754,7 +765,7 @@ function exportarExcel(tipo) {
       'Total Ordem (CX/PL)': Number(r.totalOrdem.toFixed(2)),
       'Total Dúzias (dz)': Number(r.totalDzs.toFixed(2)),
       'Real. SAP': r.realSap,
-      'Pendente': Number(r.pendente.toFixed(2)),
+      'Pendente': Number(pendenteVal.toFixed(2)),
       '% Ordem': `${r.pctOrdem}%`
     };
   });
