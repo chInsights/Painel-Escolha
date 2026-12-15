@@ -15,7 +15,7 @@ let sapByOrder = new Map();
 let sapByMaterial = new Map();
 let availableDates = [];
 let currentTab = 'todas';
-let lastPlanoSignature = '';
+let lastUploadedSignature = '';
 let lastSapSignature = '';
 let renderDebounceTimer = null;
 
@@ -223,6 +223,57 @@ function calcPendente(totalOrdem, realSap) {
   return Math.max(0, Number(totalOrdem || 0) - Number(realSap || 0));
 }
 
+function calcularStatusLinha(row) {
+  const totalOrdem = Number(row.totalOrdem || 0);
+  const realSap = Number(row.realSap || 0);
+  const pendente = calcPendente(totalOrdem, realSap);
+  const hojeIso = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
+  const fimIso = row.fimIso && row.fimIso !== 'SEM_DATA' ? row.fimIso : null;
+
+  if (totalOrdem > 0 && realSap >= totalOrdem && (!fimIso || fimIso >= hojeIso)) {
+    return 'Ordem Concluída';
+  }
+  if (totalOrdem > 0 && realSap >= totalOrdem && fimIso && fimIso < hojeIso) {
+    return 'Ordem Concluída';
+  }
+  if (fimIso && fimIso < hojeIso && pendente > 0) {
+    return 'Ordem Encerrada c/ Pendência';
+  }
+  if (totalOrdem > 0 || Object.keys(row.dailyMap || {}).length > 0 || realSap > 0) {
+    return 'Em Andamento';
+  }
+  return 'Sem Programação';
+}
+
+// Conversão revisada para Dúzias (DZ) usando Coluna Q (PCS/CX), Coluna S (PC UM) e UM do SAP (Coluna P)
+function converterSapParaDuzias(qtdSap, umSap, row) {
+  const q = Number(qtdSap || 0);
+  if (q <= 0) return 0;
+
+  const um = String(umSap || '').trim().toUpperCase();
+  const pcsCx = Number(row.pcsCx || 0); // Coluna Q (PCS/CX)
+  const pcUm = Number(row.pcUm || 0);   // Coluna S (PC UM)
+  const uniBasica = String(row.uniBasica || '').trim().toUpperCase();
+
+  if (um === 'PEC' || um === 'PC') {
+    return q / 12;
+  }
+  if (um === 'JG') {
+    const fatorJg = pcUm > 0 ? pcUm : pcsCx;
+    return fatorJg > 0 ? (q * fatorJg) / 12 : q / 12;
+  }
+  if (um === 'PL' || um === 'BOX' || um === 'CX') {
+    const fatorCxPl = pcsCx > 0 ? pcsCx : pcUm;
+    return fatorCxPl > 0 ? (q * fatorCxPl) / 12 : q / 12;
+  }
+
+  if (uniBasica === 'PC' && pcsCx <= 1) {
+    return q / 12;
+  }
+  const fator = pcsCx > 0 ? pcsCx : pcUm;
+  return fator > 0 ? (q * fator) / 12 : q / 12;
+}
+
 // =========================================================================
 // LEITURA DO PLANO (GUIA "Programação fornos")
 // =========================================================================
@@ -280,10 +331,17 @@ function processarArquivoPlano(file) {
           descricao: headers.findIndex(h => h === 'descricao'),
           classe: headers.findIndex(h => h === 'classe'),
           tipo: headers.findIndex(h => h === 'tipo'),
+          pcsCx: headers.findIndex(h => h === 'pcs/cx' || h.includes('pcs/cx')),
+          uniBasica: headers.findIndex(h => h.includes('uni basica')),
+          pcUm: headers.findIndex(h => h === 'pc um' || h.includes('pc um')),
           totalCxPl: headers.findIndex(h => h.includes('total programado cx') || h.includes('total programado cx/pl')),
           totalDzs: headers.findIndex(h => h.includes('total programado dz')),
           obs: headers.findIndex(h => h === 'obs')
         };
+
+        const idxPcsCx = col.pcsCx >= 0 ? col.pcsCx : 16;
+        const idxUniBasica = col.uniBasica >= 0 ? col.uniBasica : 17;
+        const idxPcUm = col.pcUm >= 0 ? col.pcUm : 18;
 
         const dayCols = [];
         for (let c = 0; c < rawHeaders.length; c++) {
@@ -316,6 +374,10 @@ function processarArquivoPlano(file) {
           const classe = String(r[col.classe] || '').trim().toUpperCase();
           const tipo = String(r[col.tipo] || '').trim().toUpperCase();
 
+          const pcsCx = parseNumber(r[idxPcsCx]);
+          const uniBasica = String(r[idxUniBasica] || '').trim().toUpperCase();
+          const pcUm = parseNumber(r[idxPcUm]);
+
           const totalOrdem = col.totalCxPl >= 0 ? parseNumber(r[col.totalCxPl]) : 0;
           const totalDzs = col.totalDzs >= 0 ? parseNumber(r[col.totalDzs]) : 0;
           const obs = col.obs >= 0 ? String(r[col.obs] || '').trim() : '';
@@ -340,16 +402,22 @@ function processarArquivoPlano(file) {
             descricao,
             classe,
             tipo,
+            pcsCx,
+            uniBasica,
+            pcUm,
             totalOrdem,
             totalDzs,
             realSap: 0,
+            realSapDz: 0,
             pendente: calcPendente(totalOrdem, 0),
             pctOrdem: 0,
+            status: 'Sem Programação',
             foraDoProgramado: false,
             obs,
             dailyMap
           };
           rowObj.periodoInfo = computeRowPeriodoInfo(rowObj);
+          rowObj.status = calcularStatusLinha(rowObj);
           parsedRows.push(rowObj);
         }
 
@@ -368,7 +436,7 @@ function processarArquivoPlano(file) {
         const assinatura = `${file.name}_${file.size}_${parsedRows.length}`;
         if (assinatura !== lastUploadedSignature) {
           lastUploadedSignature = assinatura;
-          setPlanoStatus(`Carregado (${rawRows.length} itens). Sincronizando nuvem...`, 'Carregado ✓');
+          setPlanoStatus(`Carregado (${rawRows.length} itens).`, 'Carregado ✓');
           savePlanoToCloud(file.name, sheetName, rawRows);
         } else {
           setPlanoStatus(`Carregado (${rawRows.length} itens).`, 'Carregado ✓');
@@ -385,7 +453,8 @@ function processarArquivoPlano(file) {
 }
 
 // =========================================================================
-// LEITURA DO RELATÓRIO SAP (COOIS): COLUNA B = ORDEM, COLUNA O = QTD BOA
+// LEITURA DO RELATÓRIO SAP (COOIS):
+// Coluna B (1) = Ordem | Coluna D (3) = Material | Coluna O (14) = Qtd Boa | Coluna P (15) = UM
 // =========================================================================
 function processarArquivoSap(file) {
   if (typeof XLSX === 'undefined') {
@@ -416,10 +485,10 @@ function processarArquivoSap(file) {
           return;
         }
 
-        // Coluna B = índice 1 (Ordem), Coluna D = índice 3 (Material), Coluna O = índice 14 (Quantidade boa confirmada)
-        const orderIdx = 1;
-        const matIdx = 3;
-        const qtdIdx = 14;
+        const orderIdx = 1; // Coluna B
+        const matIdx = 3;   // Coluna D
+        const qtdIdx = 14;  // Coluna O
+        const umIdx = 15;   // Coluna P
 
         const newByOrder = new Map();
         const newByMat = new Map();
@@ -430,21 +499,21 @@ function processarArquivoSap(file) {
           const ordem = String(r[orderIdx] || '').trim();
           const material = String(r[matIdx] || '').trim();
           const qtdBoa = parseNumber(r[qtdIdx]);
+          const um = String(r[umIdx] || '').trim().toUpperCase();
 
           if (!ordem && !material) continue;
 
+          const itemObj = { ordem, material, qtdBoa, um };
+          entriesArr.push(itemObj);
+
           if (ordem) {
-            newByOrder.set(ordem, (newByOrder.get(ordem) || 0) + qtdBoa);
+            if (!newByOrder.has(ordem)) newByOrder.set(ordem, []);
+            newByOrder.get(ordem).push(itemObj);
           }
           if (material) {
-            newByMat.set(material, (newByMat.get(material) || 0) + qtdBoa);
+            if (!newByMat.has(material)) newByMat.set(material, []);
+            newByMat.get(material).push(itemObj);
           }
-
-          entriesArr.push({
-            ordem,
-            material,
-            qtdBoa
-          });
         }
 
         sapByOrder = newByOrder;
@@ -461,10 +530,10 @@ function processarArquivoSap(file) {
         const assinatura = `${file.name}_${file.size}_${entriesArr.length}`;
         if (assinatura !== lastSapSignature) {
           lastSapSignature = assinatura;
-          setSapStatus(`COOIS carregado (${entriesArr.length} linhas). Sincronizando nuvem...`, 'Carregado ✓');
+          setSapStatus(`COOIS carregado (${entriesArr.length} registros).`, 'Carregado ✓');
           saveSapToCloud(file.name, entriesArr);
         } else {
-          setSapStatus(`COOIS carregado (${entriesArr.length} linhas).`, 'Carregado ✓');
+          setSapStatus(`COOIS carregado (${entriesArr.length} registros).`, 'Carregado ✓');
         }
       } catch (err) {
         console.error(err);
@@ -480,7 +549,6 @@ function processarArquivoSap(file) {
 function recalcularCruzamentoSap() {
   if (!rawRows || rawRows.length === 0) return;
 
-  // Quantas linhas da programação compartilham a mesma ordem ou SKU para ratear quando necessário
   const countByOrder = new Map();
   const countBySku = new Map();
 
@@ -495,28 +563,42 @@ function recalcularCruzamentoSap() {
 
   rawRows.forEach(r => {
     let realSap = 0;
+    let realSapDz = 0;
 
     if (r.ordem && sapByOrder.has(r.ordem)) {
-      const totalOrdSap = sapByOrder.get(r.ordem) || 0;
+      const lista = sapByOrder.get(r.ordem) || [];
       const div = countByOrder.get(r.ordem) || 1;
-      realSap = totalOrdSap / div;
+      lista.forEach(item => {
+        const share = item.qtdBoa / div;
+        realSap += share;
+        // Total em dúzias sem diluir por múltiplas linhas do mesmo SKU para refletir o volume convertido
+        realSapDz += converterSapParaDuzias(item.qtdBoa, item.um, r);
+      });
     } else if (r.sku && sapByMaterial.has(r.sku)) {
-      const totalMatSap = sapByMaterial.get(r.sku) || 0;
+      const lista = sapByMaterial.get(r.sku) || [];
       const div = countBySku.get(r.sku) || 1;
-      realSap = totalMatSap / div;
+      lista.forEach(item => {
+        const share = item.qtdBoa / div;
+        realSap += share;
+        realSapDz += converterSapParaDuzias(item.qtdBoa, item.um, r);
+      });
     }
 
     r.realSap = realSap;
+    r.realSapDz = realSapDz;
     r.pendente = calcPendente(r.totalOrdem, realSap);
     r.pctOrdem = r.totalOrdem > 0 ? Math.min(100, Math.round((realSap / r.totalOrdem) * 100)) : 0;
 
+    // Fora do Programado (SEMI): programado zero com saída/realizado > 0 OU realizado/saída acima do programado (ex: prog 2 e saiu 3)
     const programadoZero = (r.totalOrdem || 0) <= 0 && Object.keys(r.dailyMap || {}).length === 0;
-    r.foraDoProgramado = r.classe === 'SEMI' && programadoZero && realSap > 0;
+    const saiuAcimaDoProgramado = r.totalOrdem > 0 && realSap > r.totalOrdem;
+    r.foraDoProgramado = r.classe === 'SEMI' && ((programadoZero && realSap > 0) || saiuAcimaDoProgramado);
+    r.status = calcularStatusLinha(r);
   });
 }
 
 // =========================================================================
-// FIREBASE FIRESTORE
+// FIREBASE FIRESTORE (NÃO BLOQUEANTE)
 // =========================================================================
 async function savePlanoToCloud(fileName, sheetName, rows) {
   if (!db) return;
@@ -547,10 +629,10 @@ async function savePlanoToCloud(fileName, sheetName, rows) {
     badge.textContent = "☁️ Nuvem Sincronizada";
     if (meta) meta.textContent = `☁️ Salvo na nuvem em ${nowStr}`;
   } catch (err) {
-    console.error("Erro ao salvar na nuvem:", err);
+    console.warn("Aviso Firestore plano:", err);
     badge.className = "cloud-badge offline";
-    badge.textContent = "⚠️ Modo Local (erro nuvem)";
-    if (meta) meta.textContent = `Erro nuvem: ${err.code || err.message}`;
+    badge.textContent = "⚠️ Modo Local (sem permissão nuvem)";
+    if (meta) meta.textContent = `Carregado localmente (${rows.length} itens)`;
   }
 }
 
@@ -582,10 +664,10 @@ async function saveSapToCloud(fileName, entriesArr) {
     badge.textContent = "☁️ Nuvem Sincronizada";
     if (meta) meta.textContent = `☁️ COOIS salvo na nuvem em ${nowStr}`;
   } catch (err) {
-    console.error("Erro ao salvar COOIS:", err);
+    console.warn("Aviso Firestore COOIS:", err);
     badge.className = "cloud-badge offline";
-    badge.textContent = "⚠️ Modo Local (erro nuvem)";
-    if (meta) meta.textContent = `Erro nuvem: ${err.code || err.message}`;
+    badge.textContent = "⚠️ Modo Local (sem permissão nuvem)";
+    if (meta) meta.textContent = `Carregado localmente (${entriesArr.length} registros)`;
   }
 }
 
@@ -617,12 +699,19 @@ async function initCloudSync() {
           totalEntries += arr.length;
           arr.forEach(item => {
             if (!item) return;
-            const qtd = parseNumber(item.qtdBoa);
-            if (item.ordem) {
-              loadedByOrder.set(item.ordem, (loadedByOrder.get(item.ordem) || 0) + qtd);
+            const normItem = {
+              ordem: String(item.ordem || '').trim(),
+              material: String(item.material || '').trim(),
+              qtdBoa: parseNumber(item.qtdBoa),
+              um: String(item.um || '').trim().toUpperCase()
+            };
+            if (normItem.ordem) {
+              if (!loadedByOrder.has(normItem.ordem)) loadedByOrder.set(normItem.ordem, []);
+              loadedByOrder.get(normItem.ordem).push(normItem);
             }
-            if (item.material) {
-              loadedByMat.set(item.material, (loadedByMat.get(item.material) || 0) + qtd);
+            if (normItem.material) {
+              if (!loadedByMat.has(normItem.material)) loadedByMat.set(normItem.material, []);
+              loadedByMat.get(normItem.material).push(normItem);
             }
           });
         }
@@ -659,6 +748,7 @@ async function initCloudSync() {
             dailyMap
           };
           rowObj.periodoInfo = computeRowPeriodoInfo(rowObj);
+          rowObj.status = calcularStatusLinha(rowObj);
           return rowObj;
         });
         availableDates = Array.from(dateSet).sort();
@@ -669,7 +759,7 @@ async function initCloudSync() {
         document.getElementById('planoStatus').textContent = 'Na Nuvem ✓';
       }
     } else {
-      document.getElementById('planoCloudMeta').textContent = "Nenhuma planilha salva ainda. Selecione o Excel acima.";
+      document.getElementById('planoCloudMeta').textContent = "Pronto para importar a planilha do PC";
     }
 
     if (rawRows.length > 0) {
@@ -682,7 +772,7 @@ async function initCloudSync() {
     badge.className = "cloud-badge online";
     badge.textContent = "☁️ Nuvem Conectada";
   } catch (err) {
-    console.error("Erro ao conectar Firebase:", err);
+    console.warn("Firebase em modo local:", err);
     badge.className = "cloud-badge offline";
     badge.textContent = "⚠️ Modo Local";
   }
@@ -738,14 +828,7 @@ function rowCoversDate(row, targetIso) {
 }
 
 function popularFiltrosDinamicos() {
-  const locais = Array.from(new Set(rawRows.map(r => r.local).filter(Boolean))).sort();
   const tipos = Array.from(new Set(rawRows.map(r => r.tipo).filter(Boolean))).sort();
-
-  const selLocal = document.getElementById('filterLocal');
-  if (selLocal && locais.length > 0) {
-    selLocal.innerHTML = `<option value="TODOS">Local: Todos</option>` +
-      locais.map(l => `<option value="${escapeHtml(l)}">${escapeHtml(l)}</option>`).join('');
-  }
 
   const selTipo = document.getElementById('filterTipo');
   if (selTipo && tipos.length > 0) {
@@ -772,8 +855,22 @@ function updateKpisAndCounts() {
   const totalSemiDz = semiRows.reduce((acc, r) => acc + r.totalDzs, 0);
   const totalAcabDz = acabRows.reduce((acc, r) => acc + r.totalDzs, 0);
 
-  const realSemiDz = semiRows.reduce((acc, r) => acc + (r.realSap || 0), 0);
-  const realAcabDz = acabRows.reduce((acc, r) => acc + (r.realSap || 0), 0);
+  // Soma única por SKU para evitar duplicidade quando o mesmo SKU aparece em várias linhas
+  const skuSemiDzMap = new Map();
+  semiRows.forEach(r => {
+    if (r.sku && !skuSemiDzMap.has(r.sku)) {
+      skuSemiDzMap.set(r.sku, r.realSapDz || 0);
+    }
+  });
+  const skuAcabDzMap = new Map();
+  acabRows.forEach(r => {
+    if (r.sku && !skuAcabDzMap.has(r.sku)) {
+      skuAcabDzMap.set(r.sku, r.realSapDz || 0);
+    }
+  });
+
+  const realSemiDz = Array.from(skuSemiDzMap.values()).reduce((acc, v) => acc + v, 0);
+  const realAcabDz = Array.from(skuAcabDzMap.values()).reduce((acc, v) => acc + v, 0);
 
   document.getElementById('kpiSemiPl').textContent = `${formatQty(totalSemiPl, 0)} pl`;
   document.getElementById('kpiSemiPlSub').textContent = `${semiRows.length} itens Semi-Acabado`;
@@ -802,7 +899,7 @@ function getCombinedSearchTerms() {
 
 function getFilteredRows() {
   const terms = getCombinedSearchTerms();
-  const localFilter = document.getElementById('filterLocal').value;
+  const statusFilter = document.getElementById('filterStatus').value;
   const classFilter = document.getElementById('filterClass').value;
   const tipoFilter = document.getElementById('filterTipo').value;
   const dateFilter = document.getElementById('filterDataDia') ? document.getElementById('filterDataDia').value : 'TODAS';
@@ -812,13 +909,13 @@ function getFilteredRows() {
     if (currentTab === 'semi' && r.classe !== 'SEMI') return false;
     if (currentTab === 'fora_prog' && !r.foraDoProgramado) return false;
 
-    if (localFilter !== 'TODOS' && r.local !== localFilter) return false;
+    if (statusFilter !== 'TODOS' && r.status !== statusFilter) return false;
     if (classFilter !== 'TODOS' && r.classe !== classFilter) return false;
     if (tipoFilter !== 'TODOS' && r.tipo !== tipoFilter) return false;
     if (!rowCoversDate(r, dateFilter)) return false;
 
     if (terms.length > 0) {
-      const hay = normalizeKey(`${r.local} ${r.maq} ${r.art} ${r.ordem} ${r.sku} ${r.descricao} ${r.classe} ${r.tipo}`);
+      const hay = normalizeKey(`${r.status} ${r.local} ${r.maq} ${r.art} ${r.ordem} ${r.sku} ${r.descricao} ${r.classe} ${r.tipo}`);
       const matched = terms.some(term => hay.includes(term));
       if (!matched) return false;
     }
@@ -906,9 +1003,13 @@ function renderTable() {
     const progPeriodoDz = periodoInfo.somaPeriodoDz;
     const pendenteVal = calcPendente(r.totalOrdem, r.realSap);
 
-    const localBadge = normalizeKey(r.local).includes('forno')
-      ? `<span class="pill pill-local-forno">${escapeHtml(r.local)}</span>`
-      : `<span class="pill pill-local-fria">${escapeHtml(r.local || '—')}</span>`;
+    const statusBadgeMap = {
+      'Ordem Concluída': `<span class="pill pill-concluida">🟢 Ordem Concluída</span>`,
+      'Ordem Encerrada c/ Pendência': `<span class="pill pill-pendencia">🔴 Ordem Encerrada c/ Pendência</span>`,
+      'Em Andamento': `<span class="pill pill-andamento">🔵 Em Andamento</span>`,
+      'Sem Programação': `<span class="pill pill-neutro">⚪ Sem Programação</span>`
+    };
+    const statusBadge = statusBadgeMap[r.status] || `<span class="pill pill-neutro">${escapeHtml(r.status)}</span>`;
 
     const classeBadge = r.classe === 'SEMI'
       ? `<span class="pill pill-semi">SEMI</span>`
@@ -922,7 +1023,7 @@ function renderTable() {
 
     return `
       <tr>
-        <td>${localBadge}</td>
+        <td>${statusBadge}</td>
         <td class="mono" style="font-weight:700;">${escapeHtml(r.maq || '—')}</td>
         <td class="mono">${escapeHtml(r.art || '—')}</td>
         <td><span class="date-badge">${formatDateBR(r.inicioIso)}</span></td>
@@ -938,7 +1039,7 @@ function renderTable() {
           ${progPeriodoDz > 0 ? formatQty(progPeriodoDz, 0) : '—'}
         </td>
         <td class="mono" style="font-weight:800;">${formatQty(r.totalOrdem, 0)}</td>
-        <td class="mono" style="color:var(--info);">${formatQty(r.realSap, 0)}</td>
+        <td class="mono" style="color:var(--info);" title="Convertido: ${formatQty(r.realSapDz, 0)} dz">${formatQty(r.realSap, 0)}</td>
         <td class="mono" style="color:var(--warning);">${formatQty(pendenteVal, 0)}</td>
         <td>
           <div class="mono" style="font-size:0.76rem;">${r.pctOrdem}%</div>
@@ -969,7 +1070,7 @@ function exportarExcel(tipo) {
     const pInfo = getRowPeriodoInfo(r);
     const pendenteVal = calcPendente(r.totalOrdem, r.realSap);
     return {
-      'Local': r.local,
+      'Status': r.status,
       'MAQ': r.maq,
       'ART': r.art,
       'Início Data': formatDateBR(r.inicioIso),
@@ -983,6 +1084,7 @@ function exportarExcel(tipo) {
       'Total Ordem (CX/PL)': Number(r.totalOrdem.toFixed(2)),
       'Total Dúzias (dz)': Number(r.totalDzs.toFixed(2)),
       'Real. SAP': Number((r.realSap || 0).toFixed(2)),
+      'Real. SAP (DZ)': Number((r.realSapDz || 0).toFixed(2)),
       'Pendente': Number(pendenteVal.toFixed(2)),
       '% Ordem': `${r.pctOrdem}%`
     };
