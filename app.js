@@ -475,7 +475,7 @@ async function initCloudSync() {
 }
 
 // =========================================================================
-// CÁLCULOS DE PERÍODO (PEC), TOTAL ORDEM (CX/PL), CARDS E TABELA
+// CÁLCULOS DE PERÍODO (DZ), TOTAL ORDEM (CX/PL), CARDS E TABELA
 // =========================================================================
 function computeRowPeriodoInfo(row) {
   const entries = Object.entries(row.dailyMap || {}).sort((a, b) => a[0].localeCompare(b[0]));
@@ -491,24 +491,24 @@ function computeRowPeriodoInfo(row) {
     endIso = tmp;
   }
 
-  let somaPeriodoPec = 0;
+  let somaPeriodoDz = 0;
   entries.forEach(([iso, qtd]) => {
     const dentroInicio = !startIso || iso >= startIso;
     const dentroFim = !endIso || iso <= endIso;
     if (dentroInicio && dentroFim) {
-      somaPeriodoPec += qtd;
+      somaPeriodoDz += qtd;
     }
   });
 
-  if (somaPeriodoPec === 0 && entries.length > 0 && !startIso && !endIso) {
-    somaPeriodoPec = entries.reduce((acc, [, v]) => acc + v, 0);
+  if (somaPeriodoDz === 0 && entries.length > 0 && !startIso && !endIso) {
+    somaPeriodoDz = entries.reduce((acc, [, v]) => acc + v, 0);
   }
 
   const labelPeriodo = (startIso && endIso)
     ? `${formatDateBR(startIso)} a ${formatDateBR(endIso)}`
     : 'Período inteiro';
 
-  return { somaPeriodoPec, labelPeriodo, startIso, endIso };
+  return { somaPeriodoDz, labelPeriodo, startIso, endIso };
 }
 
 function getRowPeriodoInfo(row) {
@@ -628,7 +628,7 @@ function renderTimelineSummary(filtered) {
     return;
   }
 
-  const somaPeriodoPecFiltro = filtered.reduce((s, r) => s + getRowPeriodoInfo(r).somaPeriodoPec, 0);
+  const somaPeriodoDzFiltro = filtered.reduce((s, r) => s + getRowPeriodoInfo(r).somaPeriodoDz, 0);
   const somaMesCxPlFiltro = filtered.reduce((s, r) => s + r.totalOrdem, 0);
   const somaDzFiltro = filtered.reduce((s, r) => s + r.totalDzs, 0);
 
@@ -648,8 +648,8 @@ function renderTimelineSummary(filtered) {
       : 'Período inteiro';
 
   const rotuloFiltro = terms.length > 0 ? `"${terms.join(', ')}"` : intervaloTexto;
-  titleEl.textContent = `📅 Programação Período (pec) (${intervaloTexto}) — ${rotuloFiltro} (${filtered.length} itens)`;
-  statsEl.textContent = `Prog. Período (pec): ${formatQty(somaPeriodoPecFiltro, 0)} • Total Ordem (CX/PL): ${formatQty(somaMesCxPlFiltro, 0)} • Dúzias: ${formatQty(somaDzFiltro, 0)} dz`;
+  titleEl.textContent = `📅 Programação Período (DZ) (${intervaloTexto}) — ${rotuloFiltro} (${filtered.length} itens)`;
+  statsEl.textContent = `Prog. Período (DZ): ${formatQty(somaPeriodoDzFiltro, 0)} • Total Ordem (CX/PL): ${formatQty(somaMesCxPlFiltro, 0)} • Dúzias: ${formatQty(somaDzFiltro, 0)} dz`;
 
   if (diasOrdenados.length === 0) {
     chipsEl.innerHTML = `<span style="font-size:0.78rem; color:var(--text-muted);">Sem quantidades diárias lançadas para este filtro.</span>`;
@@ -673,11 +673,11 @@ function renderTable() {
 
   const counterEl = document.getElementById('searchCounter');
   if (rawRows.length > 0) {
-    const somaProgPeriodoPec = filtered.reduce((acc, r) => acc + getRowPeriodoInfo(r).somaPeriodoPec, 0);
+    const somaProgPeriodoDz = filtered.reduce((acc, r) => acc + getRowPeriodoInfo(r).somaPeriodoDz, 0);
     const somaProgMesCxPl = filtered.reduce((acc, r) => acc + r.totalOrdem, 0);
     counterEl.innerHTML = `
       <span>${filtered.length} itens</span>
-      <span class="periodo-pill">Prog. Período (pec): ${formatQty(somaProgPeriodoPec, 0)}</span>
+      <span class="periodo-pill">Prog. Período (DZ): ${formatQty(somaProgPeriodoDz, 0)}</span>
       <span>• Total Ordem (CX/PL): <strong>${formatQty(somaProgMesCxPl, 0)}</strong></span>
     `;
   } else {
@@ -691,7 +691,7 @@ function renderTable() {
 
   tbody.innerHTML = filtered.map(r => {
     const periodoInfo = getRowPeriodoInfo(r);
-    const progPeriodoPec = periodoInfo.somaPeriodoPec;
+    const progPeriodoDz = periodoInfo.somaPeriodoDz;
 
     const localBadge = normalizeKey(r.local).includes('forno')
       ? `<span class="pill pill-local-forno">${escapeHtml(r.local)}</span>`
@@ -721,8 +721,8 @@ function renderTable() {
         </td>
         <td>${classeBadge}</td>
         <td>${tipoBadge}</td>
-        <td class="mono" style="color:${progPeriodoPec > 0 ? 'var(--accent)' : 'var(--text-muted)'}; font-weight:${progPeriodoPec > 0 ? '800' : '500'};" title="Período: ${escapeHtml(periodoInfo.labelPeriodo)}">
-          ${progPeriodoPec > 0 ? formatQty(progPeriodoPec, 0) : '—'}
+        <td class="mono" style="color:${progPeriodoDz > 0 ? 'var(--accent)' : 'var(--text-muted)'}; font-weight:${progPeriodoDz > 0 ? '800' : '500'};" title="Período: ${escapeHtml(periodoInfo.labelPeriodo)}">
+          ${progPeriodoDz > 0 ? formatQty(progPeriodoDz, 0) : '—'}
         </td>
         <td class="mono" style="font-weight:800;">${formatQty(r.totalOrdem, 0)}</td>
         <td class="mono" style="color:var(--info);">${formatQty(r.realSap, 0)}</td>
@@ -765,7 +765,7 @@ function exportarExcel(tipo) {
       'Descrição': r.descricao,
       'Classe': r.classe,
       'Tipo': r.tipo,
-      'Prog. Período (pec)': Number(pInfo.somaPeriodoPec.toFixed(2)),
+      'Prog. Período (DZ)': Number(pInfo.somaPeriodoDz.toFixed(2)),
       'Total Ordem (CX/PL)': Number(r.totalOrdem.toFixed(2)),
       'Total Dúzias (dz)': Number(r.totalDzs.toFixed(2)),
       'Real. SAP': r.realSap,
