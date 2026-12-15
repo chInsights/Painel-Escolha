@@ -61,9 +61,6 @@ document.getElementById('inputPlano').addEventListener('change', (e) => {
   }
 });
 
-// =========================================================================
-// CONTROLES DE INTERFACE E FILTROS (COM DEBOUNCE PARA NÃO PESAR)
-// =========================================================================
 const searchInput = document.getElementById('searchInput');
 const btnClearSearch = document.getElementById('btnClearSearch');
 const quickOrderInput = document.getElementById('quickOrderInput');
@@ -110,9 +107,6 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
   });
 });
 
-// =========================================================================
-// FUNÇÕES AUXILIARES
-// =========================================================================
 function inferYearForMonth(monthNum) {
   const now = new Date();
   let year = now.getFullYear();
@@ -202,9 +196,6 @@ function getNowBR() {
   return new Date().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
 }
 
-// =========================================================================
-// LEITURA DO ARQUIVO (GUIA "Programação fornos" - APENAS 1 ABA)
-// =========================================================================
 function processarArquivoPlano(file) {
   if (typeof XLSX === 'undefined') {
     alert('Biblioteca SheetJS (XLSX) não carregou. Verifique a conexão ou recarregue com Ctrl+Shift+R.');
@@ -369,9 +360,6 @@ function processarArquivoPlano(file) {
   reader.readAsArrayBuffer(file);
 }
 
-// =========================================================================
-// FIREBASE FIRESTORE
-// =========================================================================
 async function savePlanoToCloud(fileName, sheetName, rows) {
   if (!db) return;
   const badge = document.getElementById('cloudBadge');
@@ -474,9 +462,6 @@ async function initCloudSync() {
   }
 }
 
-// =========================================================================
-// CÁLCULOS DE PERÍODO (DZ), TOTAL ORDEM (CX/PL), CARDS E TABELA
-// =========================================================================
 function computeRowPeriodoInfo(row) {
   const entries = Object.entries(row.dailyMap || {}).sort((a, b) => a[0].localeCompare(b[0]));
 
