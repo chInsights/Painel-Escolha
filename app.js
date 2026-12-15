@@ -10,21 +10,6 @@ const firebaseConfig = {
 const COLLECTION_NAME = "pcp_escolha_fornos";
 let db = null;
 
-// Hash compatível com qualquer ambiente (file://, http:// e https://) para "pcp1502"
-function hashSimples(texto) {
-  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
-  for (let i = 0, ch; i < texto.length; i++) {
-    ch = texto.charCodeAt(i);
-    h1 = Math.imul(h1 ^ ch, 2654435761);
-    h2 = Math.imul(h2 ^ ch, 1597334677);
-  }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
-}
-
-const SENHA_HASH_COMPAT = hashSimples("pcp1502");
-
 let rawRows = [];
 let currentTab = 'todas';
 
@@ -35,31 +20,9 @@ function setPasso(msg, statusTexto = null) {
   if (st && statusTexto) st.textContent = statusTexto;
 }
 
-// =========================================================================
-// 1. SENHA SEM BLOQUEIO DE CRYPTO.SUBTLE
-// =========================================================================
-function verificarSenhaImportacao() {
-  if (sessionStorage.getItem("pcp_import_unlocked") === "1") {
-    return true;
-  }
-  const digitada = prompt("🔒 Área restrita do PCP.\nDigite a senha para importar ou atualizar planilhas:");
-  if (digitada === null) {
-    setPasso("Importação cancelada pelo usuário.", "Selecionar");
-    return false;
-  }
-  if (hashSimples(digitada.trim()) === SENHA_HASH_COMPAT) {
-    sessionStorage.setItem("pcp_import_unlocked", "1");
-    return true;
-  }
-  alert("❌ Senha incorreta! Importação bloqueada.");
-  setPasso("Senha incorreta.", "Selecionar");
-  return false;
-}
-
+// Clique direto sem prompt para não travar o navegador durante os testes
 function abrirSeletor(inputId) {
-  setPasso("Passo 1: Clique recebido no card...", "Aguardando");
-  if (!verificarSenhaImportacao()) return;
-  setPasso("Passo 2: Senha validada. Abrindo seletor de arquivo...", "Selecionar");
+  setPasso("Abrindo seletor de arquivo...", "Selecionar");
   const inp = document.getElementById(inputId);
   if (inp) inp.click();
 }
@@ -81,8 +44,6 @@ function setupDragAndDrop(cardId, handlerFn) {
     e.stopPropagation();
     card.classList.remove('dragover');
     if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
-      setPasso("Passo 1: Arquivo solto no card...", "Lendo...");
-      if (!verificarSenhaImportacao()) return;
       handlerFn(e.dataTransfer.files[0]);
     }
   });
@@ -94,13 +55,12 @@ document.getElementById('inputPlano').addEventListener('change', (e) => {
   if (e.target.files && e.target.files[0]) {
     const arq = e.target.files[0];
     e.target.value = '';
-    setPasso(`Passo 3: Arquivo selecionado (${arq.name}, ${(arq.size / 1024).toFixed(0)} KB)...`, "Lendo...");
     processarArquivoPlano(arq);
   }
 });
 
 // =========================================================================
-// 2. CONTROLES DE INTERFACE E FILTROS
+// CONTROLES DE INTERFACE E FILTROS
 // =========================================================================
 const refDateInput = document.getElementById('refDateInput');
 const hojeLocal = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
@@ -149,7 +109,7 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
 });
 
 // =========================================================================
-// 3. FUNÇÕES AUXILIARES
+// FUNÇÕES AUXILIARES
 // =========================================================================
 function inferYearForMonth(monthNum) {
   const now = new Date();
@@ -241,16 +201,16 @@ function getNowBR() {
 }
 
 // =========================================================================
-// 4. LEITURA DO ARQUIVO
+// LEITURA DO ARQUIVO (GUIA "Programação fornos")
 // =========================================================================
 function processarArquivoPlano(file) {
   if (typeof XLSX === 'undefined') {
-    alert('Biblioteca SheetJS (XLSX) não encontrada.');
+    alert('Biblioteca SheetJS (XLSX) não carregou. Verifique a conexão ou recarregue com Ctrl+Shift+R.');
     setPasso("Erro: SheetJS não carregou.", "Erro");
     return;
   }
 
-  setPasso("Passo 4: Lendo bytes do arquivo...", "Lendo...");
+  setPasso(`Lendo arquivo "${file.name}"...`, "Lendo...");
   const reader = new FileReader();
 
   reader.onerror = () => {
@@ -258,7 +218,6 @@ function processarArquivoPlano(file) {
   };
 
   reader.onload = (evt) => {
-    setPasso("Passo 5: Extraindo aba Programação fornos...", "Lendo...");
     setTimeout(() => {
       try {
         const buffer = evt.target.result;
@@ -268,12 +227,11 @@ function processarArquivoPlano(file) {
           || sheetNames.find(n => normalizeKey(n).includes('forno'))
           || sheetNames[0];
 
-        setPasso(`Passo 6: Carregando guia "${sheetName}"...`, "Lendo...");
+        setPasso(`Extraindo guia "${sheetName}"...`, "Lendo...");
         const wb = XLSX.read(buffer, { type: 'array', sheets: [sheetName] });
         const ws = wb.Sheets[sheetName];
         const matrix = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
 
-        setPasso(`Passo 7: Mapeando ${matrix.length} linhas...`, "Lendo...");
         let headerIdx = matrix.findIndex(row =>
           row.some(cell => normalizeKey(cell) === 'local') &&
           row.some(cell => normalizeKey(cell) === 'sku')
@@ -391,21 +349,21 @@ function processarArquivoPlano(file) {
         popularFiltrosDinamicos();
         updateKpisAndCounts();
         renderTable();
-        setPasso(`Carregado com sucesso (${rawRows.length} itens). Enviando à nuvem...`, 'Carregado ✓');
+        setPasso(`Carregado (${rawRows.length} itens). Sincronizando nuvem...`, 'Carregado ✓');
         savePlanoToCloud(file.name, sheetName, parsedRows);
       } catch (err) {
         console.error(err);
         alert('Erro ao ler a planilha: ' + err.message);
         setPasso("Erro ao processar: " + err.message, "Erro");
       }
-    }, 50);
+    }, 30);
   };
 
   reader.readAsArrayBuffer(file);
 }
 
 // =========================================================================
-// 5. FIREBASE FIRESTORE
+// FIREBASE FIRESTORE
 // =========================================================================
 async function savePlanoToCloud(fileName, sheetName, rows) {
   if (!db) return;
@@ -491,7 +449,7 @@ async function initCloudSync() {
 }
 
 // =========================================================================
-// 6. CARDS, FILTROS E TABELA
+// CARDS, FILTROS E TABELA
 // =========================================================================
 function popularFiltrosDinamicos() {
   const locais = Array.from(new Set(rawRows.map(r => r.local).filter(Boolean))).sort();
