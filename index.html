@@ -585,8 +585,10 @@
     .pill-semi { background: var(--purple-bg); color: var(--purple); border: 1px solid var(--purple-border); }
     .pill-acab { background: var(--accent-soft); color: var(--accent); border: 1px solid #bfdbfe; }
     .pill-tipo { background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; }
-    .pill-local-fria { background: var(--info-bg); color: var(--info); border: 1px solid var(--info-border); }
-    .pill-local-forno { background: var(--warning-bg); color: var(--warning); border: 1px solid var(--warning-border); }
+    .pill-concluida { background: var(--success-bg); color: var(--success); border: 1px solid var(--success-border); }
+    .pill-pendencia { background: var(--danger-bg); color: var(--danger); border: 1px solid var(--danger-border); }
+    .pill-andamento { background: var(--info-bg); color: var(--info); border: 1px solid var(--info-border); }
+    .pill-neutro { background: var(--bg-subtle); color: var(--text-muted); border: 1px solid var(--border-strong); }
 
     .date-badge {
       display: inline-flex;
@@ -700,10 +702,12 @@
     </div>
     <div class="search-actions">
       <span class="search-counter" id="searchCounter"></span>
-      <select id="filterLocal" onchange="renderTable()">
-        <option value="TODOS">Local: Todos</option>
-        <option value="Área Fria">Área Fria</option>
-        <option value="Forno">Forno</option>
+      <select id="filterStatus" onchange="renderTable()">
+        <option value="TODOS">Status: Todos</option>
+        <option value="Ordem Concluída">Ordem Concluída</option>
+        <option value="Ordem Encerrada c/ Pendência">Ordem Encerrada c/ Pendência</option>
+        <option value="Em Andamento">Em Andamento</option>
+        <option value="Sem Programação">Sem Programação</option>
       </select>
       <select id="filterClass" onchange="renderTable()">
         <option value="TODOS">Classe: Todas (ACAB + SEMI)</option>
@@ -762,7 +766,7 @@
     <table>
       <thead>
         <tr>
-          <th>Local</th>
+          <th>Status</th>
           <th>MAQ</th>
           <th>ART</th>
           <th>Início Data</th>
