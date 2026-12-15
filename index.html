@@ -139,16 +139,6 @@
       background: #f0fdf4;
     }
 
-    .upload-card.disabled-card {
-      opacity: 0.65;
-      cursor: not-allowed;
-      background: var(--bg-subtle);
-    }
-    .upload-card.disabled-card:hover {
-      border-color: var(--border-strong);
-      background: var(--bg-subtle);
-    }
-
     .file-input-invisible {
       position: absolute;
       width: 1px;
@@ -652,13 +642,14 @@
       <input type="file" id="inputPlano" class="file-input-invisible" accept=".xlsx,.xls,.csv" />
     </div>
 
-    <div class="upload-card disabled-card" id="cardSap" title="Integração com relatório SAP (COOIS) será ativada na próxima etapa">
+    <div class="upload-card" id="cardSap" onclick="abrirSeletor('inputSap')">
       <div class="upload-info">
-        <h3>2. Apontamento SAP (COOIS) — Em breve</h3>
-        <p id="sapFileName">Etapa 2: Cruzamento de realizado SAP será habilitado depois</p>
-        <div class="upload-meta" id="sapCloudMeta" style="color: var(--text-muted);">Aguardando estruturação inicial</div>
+        <h3>2. Apontamento SAP (COOIS)</h3>
+        <p id="sapFileName">Clique ou arraste a extração COOIS (.xlsx / .csv)</p>
+        <div class="upload-meta" id="sapCloudMeta">Coluna B: Ordem • Coluna O: Qtd boa confirmada</div>
       </div>
-      <span class="upload-status" id="sapStatus">Em breve</span>
+      <span class="upload-status" id="sapStatus">Selecionar</span>
+      <input type="file" id="inputSap" class="file-input-invisible" accept=".xlsx,.xls,.csv" />
     </div>
   </section>
 
@@ -691,13 +682,13 @@
     <div class="kpi-card kpi-real">
       <div class="kpi-label">Realizado Semi - Acabado DZ</div>
       <div class="kpi-value mono" style="color: var(--success);" id="kpiRealSemiDz">0</div>
-      <div class="kpi-sub">Aguardando integração COOIS</div>
+      <div class="kpi-sub" id="kpiRealSemiSub">Confirmado SAP (SEMI)</div>
     </div>
 
     <div class="kpi-card kpi-real">
       <div class="kpi-label">Realizado - Acabado = DZ</div>
       <div class="kpi-value mono" style="color: var(--success);" id="kpiRealAcabDz">0</div>
-      <div class="kpi-sub">Aguardando integração COOIS</div>
+      <div class="kpi-sub" id="kpiRealAcabSub">Confirmado SAP (ACAB)</div>
     </div>
   </section>
 
@@ -790,7 +781,7 @@
       <tbody id="tableBody">
         <tr>
           <td colspan="14" class="empty-state">
-            Importe a planilha de <strong>Distribuição (Guia "Programação fornos")</strong> acima para carregar o painel.
+            Importe a planilha de <strong>Distribuição (Guia "Programação fornos")</strong> e o <strong>Relatório SAP (COOIS)</strong> acima para iniciar o cruzamento.
           </td>
         </tr>
       </tbody>

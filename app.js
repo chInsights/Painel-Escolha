@@ -11,20 +11,34 @@ const COLLECTION_NAME = "pcp_escolha_fornos";
 let db = null;
 
 let rawRows = [];
+let sapByOrder = new Map();
+let sapByMaterial = new Map();
 let availableDates = [];
 let currentTab = 'todas';
-let lastUploadedSignature = '';
+let lastPlanoSignature = '';
+let lastSapSignature = '';
 let renderDebounceTimer = null;
 
-function setPasso(msg, statusTexto = null) {
+function setPlanoStatus(msg, statusTexto = null) {
   const meta = document.getElementById('planoCloudMeta');
   if (meta) meta.textContent = msg;
   const st = document.getElementById('planoStatus');
   if (st && statusTexto) st.textContent = statusTexto;
 }
 
+function setSapStatus(msg, statusTexto = null) {
+  const meta = document.getElementById('sapCloudMeta');
+  if (meta) meta.textContent = msg;
+  const st = document.getElementById('sapStatus');
+  if (st && statusTexto) st.textContent = statusTexto;
+}
+
 function abrirSeletor(inputId) {
-  setPasso("Abrindo seletor de arquivo...", "Selecionar");
+  if (inputId === 'inputPlano') {
+    setPlanoStatus("Abrindo seletor de arquivo...", "Selecionar");
+  } else if (inputId === 'inputSap') {
+    setSapStatus("Abrindo seletor de arquivo...", "Selecionar");
+  }
   const inp = document.getElementById(inputId);
   if (inp) inp.click();
 }
@@ -52,12 +66,21 @@ function setupDragAndDrop(cardId, handlerFn) {
 }
 
 setupDragAndDrop('cardPlano', processarArquivoPlano);
+setupDragAndDrop('cardSap', processarArquivoSap);
 
 document.getElementById('inputPlano').addEventListener('change', (e) => {
   if (e.target.files && e.target.files[0]) {
     const arq = e.target.files[0];
     e.target.value = '';
     processarArquivoPlano(arq);
+  }
+});
+
+document.getElementById('inputSap').addEventListener('change', (e) => {
+  if (e.target.files && e.target.files[0]) {
+    const arq = e.target.files[0];
+    e.target.value = '';
+    processarArquivoSap(arq);
   }
 });
 
@@ -200,18 +223,21 @@ function calcPendente(totalOrdem, realSap) {
   return Math.max(0, Number(totalOrdem || 0) - Number(realSap || 0));
 }
 
+// =========================================================================
+// LEITURA DO PLANO (GUIA "Programação fornos")
+// =========================================================================
 function processarArquivoPlano(file) {
   if (typeof XLSX === 'undefined') {
     alert('Biblioteca SheetJS (XLSX) não carregou. Verifique a conexão ou recarregue com Ctrl+Shift+R.');
-    setPasso("Erro: SheetJS não carregou.", "Erro");
+    setPlanoStatus("Erro: SheetJS não carregou.", "Erro");
     return;
   }
 
-  setPasso(`Lendo arquivo "${file.name}"...`, "Lendo...");
+  setPlanoStatus(`Lendo arquivo "${file.name}"...`, "Lendo...");
   const reader = new FileReader();
 
   reader.onerror = () => {
-    setPasso("Erro ao ler o arquivo no navegador.", "Erro");
+    setPlanoStatus("Erro ao ler o arquivo no navegador.", "Erro");
   };
 
   reader.onload = (evt) => {
@@ -224,7 +250,7 @@ function processarArquivoPlano(file) {
           || sheetNames.find(n => normalizeKey(n).includes('forno'))
           || sheetNames[0];
 
-        setPasso(`Extraindo guia "${sheetName}"...`, "Lendo...");
+        setPlanoStatus(`Extraindo guia "${sheetName}"...`, "Lendo...");
         const wb = XLSX.read(buffer, { type: 'array', sheets: [sheetName] });
         const ws = wb.Sheets[sheetName];
         const matrix = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
@@ -236,7 +262,7 @@ function processarArquivoPlano(file) {
 
         if (headerIdx === -1) {
           alert('Não encontrei os cabeçalhos "LOCAL" e "SKU" na guia "' + sheetName + '".');
-          setPasso(`Cabeçalhos LOCAL/SKU não encontrados em "${sheetName}".`, "Erro");
+          setPlanoStatus(`Cabeçalhos LOCAL/SKU não encontrados em "${sheetName}".`, "Erro");
           return;
         }
 
@@ -302,12 +328,6 @@ function processarArquivoPlano(file) {
             }
           });
 
-          const realSap = 0;
-          const pendente = calcPendente(totalOrdem, realSap);
-          const pctOrdem = totalOrdem > 0 ? Math.min(100, Math.round((realSap / totalOrdem) * 100)) : 0;
-          const programadoZero = totalOrdem <= 0 && Object.keys(dailyMap).length === 0;
-          const foraDoProgramado = classe === 'SEMI' && programadoZero && realSap > 0;
-
           const rowObj = {
             rowIndex: i + 1,
             local,
@@ -322,10 +342,10 @@ function processarArquivoPlano(file) {
             tipo,
             totalOrdem,
             totalDzs,
-            realSap,
-            pendente,
-            pctOrdem,
-            foraDoProgramado,
+            realSap: 0,
+            pendente: calcPendente(totalOrdem, 0),
+            pctOrdem: 0,
+            foraDoProgramado: false,
             obs,
             dailyMap
           };
@@ -340,6 +360,7 @@ function processarArquivoPlano(file) {
         document.getElementById('planoFileName').textContent = `${file.name} • Guia "${sheetName}" (${rawRows.length} itens)`;
         document.getElementById('planoStatus').textContent = 'Carregado ✓';
 
+        recalcularCruzamentoSap();
         popularFiltrosDinamicos();
         updateKpisAndCounts();
         renderTable();
@@ -347,15 +368,15 @@ function processarArquivoPlano(file) {
         const assinatura = `${file.name}_${file.size}_${parsedRows.length}`;
         if (assinatura !== lastUploadedSignature) {
           lastUploadedSignature = assinatura;
-          setPasso(`Carregado (${rawRows.length} itens). Sincronizando nuvem...`, 'Carregado ✓');
-          savePlanoToCloud(file.name, sheetName, parsedRows);
+          setPlanoStatus(`Carregado (${rawRows.length} itens). Sincronizando nuvem...`, 'Carregado ✓');
+          savePlanoToCloud(file.name, sheetName, rawRows);
         } else {
-          setPasso(`Carregado (${rawRows.length} itens).`, 'Carregado ✓');
+          setPlanoStatus(`Carregado (${rawRows.length} itens).`, 'Carregado ✓');
         }
       } catch (err) {
         console.error(err);
         alert('Erro ao ler a planilha: ' + err.message);
-        setPasso("Erro ao processar: " + err.message, "Erro");
+        setPlanoStatus("Erro ao processar: " + err.message, "Erro");
       }
     }, 30);
   };
@@ -363,6 +384,140 @@ function processarArquivoPlano(file) {
   reader.readAsArrayBuffer(file);
 }
 
+// =========================================================================
+// LEITURA DO RELATÓRIO SAP (COOIS): COLUNA B = ORDEM, COLUNA O = QTD BOA
+// =========================================================================
+function processarArquivoSap(file) {
+  if (typeof XLSX === 'undefined') {
+    alert('Biblioteca SheetJS (XLSX) não carregou. Verifique a conexão ou recarregue com Ctrl+Shift+R.');
+    setSapStatus("Erro: SheetJS não carregou.", "Erro");
+    return;
+  }
+
+  setSapStatus(`Lendo COOIS "${file.name}"...`, "Lendo...");
+  const reader = new FileReader();
+
+  reader.onerror = () => {
+    setSapStatus("Erro ao ler o arquivo COOIS.", "Erro");
+  };
+
+  reader.onload = (evt) => {
+    setTimeout(() => {
+      try {
+        const buffer = evt.target.result;
+        const wb = XLSX.read(buffer, { type: 'array' });
+        const sheetName = wb.SheetNames[0];
+        const ws = wb.Sheets[sheetName];
+        const matrix = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+
+        if (!matrix || matrix.length < 2) {
+          alert('Planilha COOIS vazia ou sem linhas.');
+          setSapStatus("Arquivo vazio.", "Erro");
+          return;
+        }
+
+        // Coluna B = índice 1 (Ordem), Coluna D = índice 3 (Material), Coluna O = índice 14 (Quantidade boa confirmada)
+        const orderIdx = 1;
+        const matIdx = 3;
+        const qtdIdx = 14;
+
+        const newByOrder = new Map();
+        const newByMat = new Map();
+        const entriesArr = [];
+
+        for (let i = 1; i < matrix.length; i++) {
+          const r = matrix[i];
+          const ordem = String(r[orderIdx] || '').trim();
+          const material = String(r[matIdx] || '').trim();
+          const qtdBoa = parseNumber(r[qtdIdx]);
+
+          if (!ordem && !material) continue;
+
+          if (ordem) {
+            newByOrder.set(ordem, (newByOrder.get(ordem) || 0) + qtdBoa);
+          }
+          if (material) {
+            newByMat.set(material, (newByMat.get(material) || 0) + qtdBoa);
+          }
+
+          entriesArr.push({
+            ordem,
+            material,
+            qtdBoa
+          });
+        }
+
+        sapByOrder = newByOrder;
+        sapByMaterial = newByMat;
+
+        document.getElementById('cardSap').classList.add('loaded');
+        document.getElementById('sapFileName').textContent = `${file.name} (${entriesArr.length} registros COOIS)`;
+        document.getElementById('sapStatus').textContent = 'Carregado ✓';
+
+        recalcularCruzamentoSap();
+        updateKpisAndCounts();
+        renderTable();
+
+        const assinatura = `${file.name}_${file.size}_${entriesArr.length}`;
+        if (assinatura !== lastSapSignature) {
+          lastSapSignature = assinatura;
+          setSapStatus(`COOIS carregado (${entriesArr.length} linhas). Sincronizando nuvem...`, 'Carregado ✓');
+          saveSapToCloud(file.name, entriesArr);
+        } else {
+          setSapStatus(`COOIS carregado (${entriesArr.length} linhas).`, 'Carregado ✓');
+        }
+      } catch (err) {
+        console.error(err);
+        alert('Erro ao ler o relatório COOIS: ' + err.message);
+        setSapStatus("Erro ao processar: " + err.message, "Erro");
+      }
+    }, 30);
+  };
+
+  reader.readAsArrayBuffer(file);
+}
+
+function recalcularCruzamentoSap() {
+  if (!rawRows || rawRows.length === 0) return;
+
+  // Quantas linhas da programação compartilham a mesma ordem ou SKU para ratear quando necessário
+  const countByOrder = new Map();
+  const countBySku = new Map();
+
+  rawRows.forEach(r => {
+    if (r.ordem) {
+      countByOrder.set(r.ordem, (countByOrder.get(r.ordem) || 0) + 1);
+    }
+    if (r.sku) {
+      countBySku.set(r.sku, (countBySku.get(r.sku) || 0) + 1);
+    }
+  });
+
+  rawRows.forEach(r => {
+    let realSap = 0;
+
+    if (r.ordem && sapByOrder.has(r.ordem)) {
+      const totalOrdSap = sapByOrder.get(r.ordem) || 0;
+      const div = countByOrder.get(r.ordem) || 1;
+      realSap = totalOrdSap / div;
+    } else if (r.sku && sapByMaterial.has(r.sku)) {
+      const totalMatSap = sapByMaterial.get(r.sku) || 0;
+      const div = countBySku.get(r.sku) || 1;
+      realSap = totalMatSap / div;
+    }
+
+    r.realSap = realSap;
+    r.pendente = calcPendente(r.totalOrdem, realSap);
+    r.pctOrdem = r.totalOrdem > 0 ? Math.min(100, Math.round((realSap / r.totalOrdem) * 100)) : 0;
+
+    const programadoZero = (r.totalOrdem || 0) <= 0 && Object.keys(r.dailyMap || {}).length === 0;
+    r.foraDoProgramado = r.classe === 'SEMI' && programadoZero && realSap > 0;
+  });
+}
+
+// =========================================================================
+// FIREBASE FIRESTORE
+// =========================================================================
 async function savePlanoToCloud(fileName, sheetName, rows) {
   if (!db) return;
   const badge = document.getElementById('cloudBadge');
@@ -399,6 +554,41 @@ async function savePlanoToCloud(fileName, sheetName, rows) {
   }
 }
 
+async function saveSapToCloud(fileName, entriesArr) {
+  if (!db) return;
+  const badge = document.getElementById('cloudBadge');
+  const meta = document.getElementById('sapCloudMeta');
+  badge.className = "cloud-badge syncing";
+  badge.textContent = "🔄 Salvando COOIS...";
+
+  try {
+    const CHUNK_SIZE = 500;
+    const totalChunks = Math.ceil(entriesArr.length / CHUNK_SIZE) || 1;
+    const nowStr = getNowBR();
+
+    for (let c = 0; c < totalChunks; c++) {
+      const slice = entriesArr.slice(c * CHUNK_SIZE, (c + 1) * CHUNK_SIZE);
+      await db.collection(COLLECTION_NAME).doc(`sap_chunk_${c}`).set({ entries: slice });
+    }
+
+    await db.collection(COLLECTION_NAME).doc("sap_meta").set({
+      fileName,
+      updatedAt: nowStr,
+      totalEntries: entriesArr.length,
+      totalChunks
+    });
+
+    badge.className = "cloud-badge online";
+    badge.textContent = "☁️ Nuvem Sincronizada";
+    if (meta) meta.textContent = `☁️ COOIS salvo na nuvem em ${nowStr}`;
+  } catch (err) {
+    console.error("Erro ao salvar COOIS:", err);
+    badge.className = "cloud-badge offline";
+    badge.textContent = "⚠️ Modo Local (erro nuvem)";
+    if (meta) meta.textContent = `Erro nuvem: ${err.code || err.message}`;
+  }
+}
+
 async function initCloudSync() {
   const badge = document.getElementById('cloudBadge');
   if (typeof firebase === 'undefined') {
@@ -412,6 +602,39 @@ async function initCloudSync() {
       firebase.initializeApp(firebaseConfig);
     }
     db = firebase.firestore();
+
+    const sapMetaSnap = await db.collection(COLLECTION_NAME).doc("sap_meta").get();
+    if (sapMetaSnap.exists) {
+      const sapMeta = sapMetaSnap.data();
+      const loadedByOrder = new Map();
+      const loadedByMat = new Map();
+      let totalEntries = 0;
+
+      for (let c = 0; c < (sapMeta.totalChunks || 1); c++) {
+        const chunkSnap = await db.collection(COLLECTION_NAME).doc(`sap_chunk_${c}`).get();
+        if (chunkSnap.exists) {
+          const arr = chunkSnap.data().entries || [];
+          totalEntries += arr.length;
+          arr.forEach(item => {
+            if (!item) return;
+            const qtd = parseNumber(item.qtdBoa);
+            if (item.ordem) {
+              loadedByOrder.set(item.ordem, (loadedByOrder.get(item.ordem) || 0) + qtd);
+            }
+            if (item.material) {
+              loadedByMat.set(item.material, (loadedByMat.get(item.material) || 0) + qtd);
+            }
+          });
+        }
+      }
+
+      sapByOrder = loadedByOrder;
+      sapByMaterial = loadedByMat;
+      document.getElementById('cardSap').classList.add('loaded');
+      document.getElementById('sapFileName').textContent = `${sapMeta.fileName} (${totalEntries} registros COOIS)`;
+      document.getElementById('sapCloudMeta').textContent = `☁️ Carregado da nuvem (${sapMeta.updatedAt})`;
+      document.getElementById('sapStatus').textContent = 'Na Nuvem ✓';
+    }
 
     const metaSnap = await db.collection(COLLECTION_NAME).doc("plano_meta").get();
     if (metaSnap.exists) {
@@ -431,18 +654,9 @@ async function initCloudSync() {
           Object.keys(dailyMap).forEach(d => dateSet.add(d));
           if (r.inicioIso && r.inicioIso !== 'SEM_DATA') dateSet.add(r.inicioIso);
           if (r.fimIso && r.fimIso !== 'SEM_DATA') dateSet.add(r.fimIso);
-          const totalOrdem = Number(r.totalOrdem || 0);
-          const realSap = Number(r.realSap || 0);
-          const pendente = calcPendente(totalOrdem, realSap);
-          const programadoZero = totalOrdem <= 0 && Object.keys(dailyMap).length === 0;
-          const foraDoProgramado = r.classe === 'SEMI' && programadoZero && realSap > 0;
           const rowObj = {
             ...r,
-            totalOrdem,
-            realSap,
-            pendente,
-            dailyMap,
-            foraDoProgramado
+            dailyMap
           };
           rowObj.periodoInfo = computeRowPeriodoInfo(rowObj);
           return rowObj;
@@ -453,13 +667,16 @@ async function initCloudSync() {
         document.getElementById('planoFileName').textContent = `${meta.fileName} • Guia "${meta.sheetName || 'Programação fornos'}" (${rawRows.length} itens)`;
         document.getElementById('planoCloudMeta').textContent = `☁️ Carregado da nuvem (${meta.updatedAt})`;
         document.getElementById('planoStatus').textContent = 'Na Nuvem ✓';
-
-        popularFiltrosDinamicos();
-        updateKpisAndCounts();
-        renderTable();
       }
     } else {
       document.getElementById('planoCloudMeta').textContent = "Nenhuma planilha salva ainda. Selecione o Excel acima.";
+    }
+
+    if (rawRows.length > 0) {
+      recalcularCruzamentoSap();
+      popularFiltrosDinamicos();
+      updateKpisAndCounts();
+      renderTable();
     }
 
     badge.className = "cloud-badge online";
@@ -554,8 +771,9 @@ function updateKpisAndCounts() {
   const totalAcabCx = acabRows.reduce((acc, r) => acc + r.totalOrdem, 0);
   const totalSemiDz = semiRows.reduce((acc, r) => acc + r.totalDzs, 0);
   const totalAcabDz = acabRows.reduce((acc, r) => acc + r.totalDzs, 0);
-  const realSemiDz = 0;
-  const realAcabDz = 0;
+
+  const realSemiDz = semiRows.reduce((acc, r) => acc + (r.realSap || 0), 0);
+  const realAcabDz = acabRows.reduce((acc, r) => acc + (r.realSap || 0), 0);
 
   document.getElementById('kpiSemiPl').textContent = `${formatQty(totalSemiPl, 0)} pl`;
   document.getElementById('kpiSemiPlSub').textContent = `${semiRows.length} itens Semi-Acabado`;
@@ -764,7 +982,7 @@ function exportarExcel(tipo) {
       'Prog. Período (DZ)': Number(pInfo.somaPeriodoDz.toFixed(2)),
       'Total Ordem (CX/PL)': Number(r.totalOrdem.toFixed(2)),
       'Total Dúzias (dz)': Number(r.totalDzs.toFixed(2)),
-      'Real. SAP': r.realSap,
+      'Real. SAP': Number((r.realSap || 0).toFixed(2)),
       'Pendente': Number(pendenteVal.toFixed(2)),
       '% Ordem': `${r.pctOrdem}%`
     };
