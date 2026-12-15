@@ -61,11 +61,6 @@ document.getElementById('inputPlano').addEventListener('change', (e) => {
 // =========================================================================
 // CONTROLES DE INTERFACE E FILTROS
 // =========================================================================
-const refDateInput = document.getElementById('refDateInput');
-const hojeLocal = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
-refDateInput.value = hojeLocal;
-refDateInput.addEventListener('change', renderTable);
-
 const searchInput = document.getElementById('searchInput');
 const btnClearSearch = document.getElementById('btnClearSearch');
 const quickOrderInput = document.getElementById('quickOrderInput');
@@ -337,10 +332,6 @@ function processarArquivoPlano(file) {
 
         rawRows = parsedRows;
 
-        if (dayCols.length > 0 && !dayCols.some(d => d.dataIso === refDateInput.value)) {
-          refDateInput.value = dayCols[0].dataIso;
-        }
-
         document.getElementById('cardPlano').classList.add('loaded');
         document.getElementById('planoFileName').textContent = `${file.name} • Guia "${sheetName}" (${rawRows.length} itens)`;
         document.getElementById('planoStatus').textContent = 'Carregado ✓';
@@ -453,8 +444,6 @@ async function initCloudSync() {
 function getRowPeriodoInfo(row) {
   const entries = Object.entries(row.dailyMap || {}).sort((a, b) => a[0].localeCompare(b[0]));
 
-  // Se houver Início e Fim válidos na linha, soma os dias dentro desse intervalo;
-  // caso contrário, soma todos os dias lançados na linha.
   let startIso = row.inicioIso && row.inicioIso !== 'SEM_DATA' ? row.inicioIso : null;
   let endIso = row.fimIso && row.fimIso !== 'SEM_DATA' ? row.fimIso : null;
 
@@ -475,14 +464,13 @@ function getRowPeriodoInfo(row) {
     }
   });
 
-  // Se não havia valores dentro de [inicio, fim] mas existem colunas diárias, usa o total diário da linha
-  if (somaPeriodo === 0 && entries.length > 0 && !row.inicioIso && !row.fimIso) {
+  if (somaPeriodo === 0 && entries.length > 0 && !startIso && !endIso) {
     somaPeriodo = entries.reduce((acc, [, v]) => acc + v, 0);
   }
 
   const labelPeriodo = (startIso && endIso)
     ? `${formatDateBR(startIso)} a ${formatDateBR(endIso)}`
-    : 'Período';
+    : 'Período inteiro';
 
   return { somaPeriodo, labelPeriodo };
 }
@@ -578,7 +566,6 @@ function renderTimelineSummary(filtered) {
     return;
   }
 
-  const refDate = refDateInput.value;
   const somaPeriodoFiltro = filtered.reduce((s, r) => s + getRowPeriodoInfo(r).somaPeriodo, 0);
   const somaMesFiltro = filtered.reduce((s, r) => s + r.totalOrdem, 0);
   const somaDzFiltro = filtered.reduce((s, r) => s + r.totalDzs, 0);
@@ -593,7 +580,7 @@ function renderTimelineSummary(filtered) {
   const diasOrdenados = Array.from(byDate.entries()).sort((a, b) => a[0].localeCompare(b[0]));
   const intervaloTexto = diasOrdenados.length > 0
     ? `${formatDateBR(diasOrdenados[0][0])} a ${formatDateBR(diasOrdenados[diasOrdenados.length - 1][0])}`
-    : 'Período';
+    : 'Período inteiro';
 
   titleEl.textContent = `📅 Programação Período (${intervaloTexto}) — "${terms.join(', ')}" (${filtered.length} itens)`;
   statsEl.textContent = `Programado Período: ${formatQty(somaPeriodoFiltro, 0)} • Programado Mês: ${formatQty(somaMesFiltro, 0)} • Dúzias: ${formatQty(somaDzFiltro, 0)} dz`;
@@ -601,15 +588,12 @@ function renderTimelineSummary(filtered) {
   if (diasOrdenados.length === 0) {
     chipsEl.innerHTML = `<span style="font-size:0.78rem; color:var(--text-muted);">Sem quantidades diárias lançadas para este filtro.</span>`;
   } else {
-    chipsEl.innerHTML = diasOrdenados.map(([iso, qtd]) => {
-      const cls = iso < refDate ? 'past' : iso === refDate ? 'today' : 'future';
-      return `
-        <div class="timeline-chip ${cls}">
-          <div class="timeline-chip-date">${formatDateBR(iso)} ${iso === refDate ? '(Data Base)' : ''}</div>
-          <div class="timeline-chip-qty">${formatQty(qtd, 0)}</div>
-        </div>
-      `;
-    }).join('');
+    chipsEl.innerHTML = diasOrdenados.map(([iso, qtd]) => `
+      <div class="timeline-chip">
+        <div class="timeline-chip-date">${formatDateBR(iso)}</div>
+        <div class="timeline-chip-qty">${formatQty(qtd, 0)}</div>
+      </div>
+    `).join('');
   }
 
   card.classList.add('visible');
@@ -618,7 +602,6 @@ function renderTimelineSummary(filtered) {
 function renderTable() {
   const tbody = document.getElementById('tableBody');
   const filtered = getFilteredRows();
-  const refDate = refDateInput.value;
 
   renderTimelineSummary(filtered);
 
@@ -641,8 +624,8 @@ function renderTable() {
   }
 
   tbody.innerHTML = filtered.map(r => {
-    const progDia = (r.dailyMap && r.dailyMap[refDate]) ? r.dailyMap[refDate] : 0;
     const periodoInfo = getRowPeriodoInfo(r);
+    const progPeriodo = periodoInfo.somaPeriodo;
 
     const localBadge = normalizeKey(r.local).includes('forno')
       ? `<span class="pill pill-local-forno">${escapeHtml(r.local)}</span>`
@@ -672,8 +655,8 @@ function renderTable() {
         </td>
         <td>${classeBadge}</td>
         <td>${tipoBadge}</td>
-        <td class="mono" style="color:${progDia > 0 ? 'var(--accent)' : 'var(--text-muted)'}; font-weight:${progDia > 0 ? '800' : '500'};" title="Período ${escapeHtml(periodoInfo.labelPeriodo)}: ${formatQty(periodoInfo.somaPeriodo, 0)}">
-          ${progDia > 0 ? formatQty(progDia, 0) : '—'}
+        <td class="mono" style="color:${progPeriodo > 0 ? 'var(--accent)' : 'var(--text-muted)'}; font-weight:${progPeriodo > 0 ? '800' : '500'};" title="Período: ${escapeHtml(periodoInfo.labelPeriodo)}">
+          ${progPeriodo > 0 ? formatQty(progPeriodo, 0) : '—'}
         </td>
         <td class="mono" style="font-weight:800;">${formatQty(r.totalOrdem, 0)}</td>
         <td class="mono" style="color:var(--info);">${formatQty(r.realSap, 0)}</td>
@@ -704,8 +687,6 @@ function exportarExcel(tipo) {
     nomeAba = 'Semi_Acabados_SEMI';
   }
 
-  const refDate = refDateInput.value;
-
   const rows = lista.map(r => {
     const pInfo = getRowPeriodoInfo(r);
     return {
@@ -719,8 +700,7 @@ function exportarExcel(tipo) {
       'Descrição': r.descricao,
       'Classe': r.classe,
       'Tipo': r.tipo,
-      [`Prog. Dia (${formatDateBR(refDate)})`]: (r.dailyMap && r.dailyMap[refDate]) || 0,
-      'Programado Período': Number(pInfo.somaPeriodo.toFixed(2)),
+      'Prog. Período': Number(pInfo.somaPeriodo.toFixed(2)),
       'Programado Mês (Total Ordem)': Number(r.totalOrdem.toFixed(2)),
       'Total Dúzias': Number(r.totalDzs.toFixed(2)),
       'Real. SAP': r.realSap,
@@ -734,7 +714,7 @@ function exportarExcel(tipo) {
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, nomeAba);
 
-  const dataArquivo = refDate || new Date().toISOString().split('T')[0];
+  const dataArquivo = new Date().toISOString().split('T')[0];
   XLSX.writeFile(wb, `Controle_Producao_Escolha_${nomeAba}_${dataArquivo}.xlsx`);
 }
 

@@ -105,28 +105,6 @@
     .cloud-badge.syncing { background: var(--warning-bg); border-color: var(--warning-border); color: var(--warning); }
     .cloud-badge.offline { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger); }
 
-    .date-box {
-      background: var(--bg-subtle);
-      border: 1px solid var(--border-strong);
-      padding: 8px 14px;
-      border-radius: 10px;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      font-size: 0.82rem;
-      font-weight: 600;
-      color: var(--text-muted);
-    }
-
-    .date-box input {
-      background: transparent;
-      border: none;
-      color: var(--text-main);
-      font-weight: 700;
-      font-size: 0.85rem;
-      outline: none;
-    }
-
     .upload-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
@@ -201,7 +179,6 @@
       border-color: var(--success-border);
     }
 
-    /* 6 Cards Principais */
     .kpi-grid {
       display: grid;
       grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -361,7 +338,6 @@
       white-space: nowrap;
     }
 
-    /* Barra única alinhada: Abas + Busca Rápida + Exportar */
     .toolbar {
       display: flex;
       justify-content: space-between;
@@ -531,10 +507,8 @@
       flex-direction: column;
       gap: 2px;
       min-width: 130px;
+      border-left: 3.5px solid var(--accent);
     }
-    .timeline-chip.past { border-left: 3.5px solid var(--danger); }
-    .timeline-chip.today { border-left: 3.5px solid var(--warning); background: var(--warning-bg); }
-    .timeline-chip.future { border-left: 3.5px solid var(--accent); }
     .timeline-chip-date {
       font-size: 0.74rem;
       font-weight: 800;
@@ -641,10 +615,6 @@
     </div>
     <div class="controls-top">
       <div class="cloud-badge" id="cloudBadge">☁️ Verificando nuvem...</div>
-      <div class="date-box" title="Define qual coluna diária da planilha será exibida em Prog. Dia">
-        <span>Data Base:</span>
-        <input type="date" id="refDateInput" />
-      </div>
     </div>
   </header>
 
@@ -781,7 +751,7 @@
           <th>SKU + Descrição</th>
           <th>Classe</th>
           <th>Tipo</th>
-          <th>Prog. Dia</th>
+          <th>Prog. Período</th>
           <th>Total Ordem</th>
           <th>Real. SAP</th>
           <th>Pendente</th>
