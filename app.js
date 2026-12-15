@@ -289,11 +289,13 @@ function processarArquivoPlano(file) {
           const tipo = String(r[col.tipo] || '').trim().toUpperCase();
           const pcsCx = col.pcsCx >= 0 ? parseNumber(r[col.pcsCx]) : 0;
 
+          // Total Ordem sempre em CX/PL ("Total programado CX/PL")
           const totalOrdem = col.totalCxPl >= 0 ? parseNumber(r[col.totalCxPl]) : 0;
           const totalDzs = col.totalDzs >= 0 ? parseNumber(r[col.totalDzs]) : 0;
           const pendente = col.pendenteCxPl >= 0 ? parseNumber(r[col.pendenteCxPl]) : totalOrdem;
           const obs = col.obs >= 0 ? String(r[col.obs] || '').trim() : '';
 
+          // Quantidades diárias em peças (pec)
           const dailyMap = {};
           dayCols.forEach(dc => {
             const val = parseNumber(r[dc.colIdx]);
@@ -439,7 +441,7 @@ async function initCloudSync() {
 }
 
 // =========================================================================
-// CÁLCULOS DE PERÍODO, CARDS, FILTROS E TABELA
+// CÁLCULOS DE PERÍODO (PEC), TOTAL ORDEM (CX/PL), CARDS E TABELA
 // =========================================================================
 function getRowPeriodoInfo(row) {
   const entries = Object.entries(row.dailyMap || {}).sort((a, b) => a[0].localeCompare(b[0]));
@@ -455,24 +457,24 @@ function getRowPeriodoInfo(row) {
     endIso = tmp;
   }
 
-  let somaPeriodo = 0;
+  let somaPeriodoPec = 0;
   entries.forEach(([iso, qtd]) => {
     const dentroInicio = !startIso || iso >= startIso;
     const dentroFim = !endIso || iso <= endIso;
     if (dentroInicio && dentroFim) {
-      somaPeriodo += qtd;
+      somaPeriodoPec += qtd;
     }
   });
 
-  if (somaPeriodo === 0 && entries.length > 0 && !startIso && !endIso) {
-    somaPeriodo = entries.reduce((acc, [, v]) => acc + v, 0);
+  if (somaPeriodoPec === 0 && entries.length > 0 && !startIso && !endIso) {
+    somaPeriodoPec = entries.reduce((acc, [, v]) => acc + v, 0);
   }
 
   const labelPeriodo = (startIso && endIso)
     ? `${formatDateBR(startIso)} a ${formatDateBR(endIso)}`
     : 'Período inteiro';
 
-  return { somaPeriodo, labelPeriodo };
+  return { somaPeriodoPec, labelPeriodo };
 }
 
 function popularFiltrosDinamicos() {
@@ -566,8 +568,8 @@ function renderTimelineSummary(filtered) {
     return;
   }
 
-  const somaPeriodoFiltro = filtered.reduce((s, r) => s + getRowPeriodoInfo(r).somaPeriodo, 0);
-  const somaMesFiltro = filtered.reduce((s, r) => s + r.totalOrdem, 0);
+  const somaPeriodoPecFiltro = filtered.reduce((s, r) => s + getRowPeriodoInfo(r).somaPeriodoPec, 0);
+  const somaMesCxPlFiltro = filtered.reduce((s, r) => s + r.totalOrdem, 0);
   const somaDzFiltro = filtered.reduce((s, r) => s + r.totalDzs, 0);
 
   const byDate = new Map();
@@ -583,7 +585,7 @@ function renderTimelineSummary(filtered) {
     : 'Período inteiro';
 
   titleEl.textContent = `📅 Programação Período (${intervaloTexto}) — "${terms.join(', ')}" (${filtered.length} itens)`;
-  statsEl.textContent = `Programado Período: ${formatQty(somaPeriodoFiltro, 0)} • Programado Mês: ${formatQty(somaMesFiltro, 0)} • Dúzias: ${formatQty(somaDzFiltro, 0)} dz`;
+  statsEl.textContent = `Programado Período: ${formatQty(somaPeriodoPecFiltro, 0)} pec • Programado Mês: ${formatQty(somaMesCxPlFiltro, 0)} CX/PL • Dúzias: ${formatQty(somaDzFiltro, 0)} dz`;
 
   if (diasOrdenados.length === 0) {
     chipsEl.innerHTML = `<span style="font-size:0.78rem; color:var(--text-muted);">Sem quantidades diárias lançadas para este filtro.</span>`;
@@ -591,7 +593,7 @@ function renderTimelineSummary(filtered) {
     chipsEl.innerHTML = diasOrdenados.map(([iso, qtd]) => `
       <div class="timeline-chip">
         <div class="timeline-chip-date">${formatDateBR(iso)}</div>
-        <div class="timeline-chip-qty">${formatQty(qtd, 0)}</div>
+        <div class="timeline-chip-qty">${formatQty(qtd, 0)} pec</div>
       </div>
     `).join('');
   }
@@ -607,12 +609,12 @@ function renderTable() {
 
   const counterEl = document.getElementById('searchCounter');
   if (rawRows.length > 0) {
-    const somaProgPeriodo = filtered.reduce((acc, r) => acc + getRowPeriodoInfo(r).somaPeriodo, 0);
-    const somaProgMes = filtered.reduce((acc, r) => acc + r.totalOrdem, 0);
+    const somaProgPeriodoPec = filtered.reduce((acc, r) => acc + getRowPeriodoInfo(r).somaPeriodoPec, 0);
+    const somaProgMesCxPl = filtered.reduce((acc, r) => acc + r.totalOrdem, 0);
     counterEl.innerHTML = `
       <span>${filtered.length} itens</span>
-      <span class="periodo-pill">Programado Período: ${formatQty(somaProgPeriodo, 0)}</span>
-      <span>• Programado Mês: <strong>${formatQty(somaProgMes, 0)}</strong></span>
+      <span class="periodo-pill">Programado Período: ${formatQty(somaProgPeriodoPec, 0)} pec</span>
+      <span>• Programado Mês: <strong>${formatQty(somaProgMesCxPl, 0)} CX/PL</strong></span>
     `;
   } else {
     counterEl.textContent = '';
@@ -625,7 +627,7 @@ function renderTable() {
 
   tbody.innerHTML = filtered.map(r => {
     const periodoInfo = getRowPeriodoInfo(r);
-    const progPeriodo = periodoInfo.somaPeriodo;
+    const progPeriodoPec = periodoInfo.somaPeriodoPec;
 
     const localBadge = normalizeKey(r.local).includes('forno')
       ? `<span class="pill pill-local-forno">${escapeHtml(r.local)}</span>`
@@ -655,10 +657,10 @@ function renderTable() {
         </td>
         <td>${classeBadge}</td>
         <td>${tipoBadge}</td>
-        <td class="mono" style="color:${progPeriodo > 0 ? 'var(--accent)' : 'var(--text-muted)'}; font-weight:${progPeriodo > 0 ? '800' : '500'};" title="Período: ${escapeHtml(periodoInfo.labelPeriodo)}">
-          ${progPeriodo > 0 ? formatQty(progPeriodo, 0) : '—'}
+        <td class="mono" style="color:${progPeriodoPec > 0 ? 'var(--accent)' : 'var(--text-muted)'}; font-weight:${progPeriodoPec > 0 ? '800' : '500'};" title="Período: ${escapeHtml(periodoInfo.labelPeriodo)}">
+          ${progPeriodoPec > 0 ? `${formatQty(progPeriodoPec, 0)} pec` : '—'}
         </td>
-        <td class="mono" style="font-weight:800;">${formatQty(r.totalOrdem, 0)}</td>
+        <td class="mono" style="font-weight:800;">${formatQty(r.totalOrdem, 0)} CX/PL</td>
         <td class="mono" style="color:var(--info);">${formatQty(r.realSap, 0)}</td>
         <td class="mono" style="color:var(--warning);">${formatQty(r.pendente, 0)}</td>
         <td class="mono" style="color:${r.saldo > 0 ? 'var(--danger)' : 'var(--success)'};">${formatQty(r.saldo, 0)}</td>
@@ -700,9 +702,9 @@ function exportarExcel(tipo) {
       'Descrição': r.descricao,
       'Classe': r.classe,
       'Tipo': r.tipo,
-      'Prog. Período': Number(pInfo.somaPeriodo.toFixed(2)),
-      'Programado Mês (Total Ordem)': Number(r.totalOrdem.toFixed(2)),
-      'Total Dúzias': Number(r.totalDzs.toFixed(2)),
+      'Prog. Período (pec)': Number(pInfo.somaPeriodoPec.toFixed(2)),
+      'Total Ordem (CX/PL)': Number(r.totalOrdem.toFixed(2)),
+      'Total Dúzias (dz)': Number(r.totalDzs.toFixed(2)),
       'Real. SAP': r.realSap,
       'Pendente': Number(r.pendente.toFixed(2)),
       'Saldo': Number(r.saldo.toFixed(2)),
