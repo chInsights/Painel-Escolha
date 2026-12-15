@@ -222,7 +222,7 @@ function getNowBR() {
 }
 
 // =========================================================================
-// 4. LEITURA DA PLANILHA (GUIA "Programação fornos")
+// 4. LEITURA DA PLANILHA (GUIA "Programação fornos" - APENAS 1 ABA)
 // =========================================================================
 function processarArquivoPlano(file) {
   if (typeof XLSX === 'undefined') {
@@ -233,142 +233,143 @@ function processarArquivoPlano(file) {
   document.getElementById('planoStatus').textContent = 'Lendo...';
   const reader = new FileReader();
   reader.onload = (evt) => {
-    try {
-      const wb = XLSX.read(evt.target.result, { type: 'array' });
-      const sheetName = wb.SheetNames.find(n => normalizeKey(n).includes('programacao fornos'))
-        || wb.SheetNames.find(n => normalizeKey(n).includes('forno'))
-        || wb.SheetNames[0];
+    setTimeout(() => {
+      try {
+        const dataBuffer = evt.target.result;
+        const metaWb = XLSX.read(dataBuffer, { type: 'array', bookSheets: true });
+        const sheetNames = metaWb.SheetNames || [];
+        const sheetName = sheetNames.find(n => normalizeKey(n).includes('programacao fornos'))
+          || sheetNames.find(n => normalizeKey(n).includes('forno'))
+          || sheetNames[0];
 
-      const ws = wb.Sheets[sheetName];
-      const matrix = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+        const wb = XLSX.read(dataBuffer, { type: 'array', sheets: [sheetName] });
+        const ws = wb.Sheets[sheetName];
+        const matrix = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
 
-      let headerIdx = matrix.findIndex(row =>
-        row.some(cell => normalizeKey(cell) === 'local') &&
-        row.some(cell => normalizeKey(cell) === 'sku')
-      );
+        let headerIdx = matrix.findIndex(row =>
+          row.some(cell => normalizeKey(cell) === 'local') &&
+          row.some(cell => normalizeKey(cell) === 'sku')
+        );
 
-      if (headerIdx === -1) {
-        alert('Não encontrei os cabeçalhos "LOCAL" e "SKU" na guia "' + sheetName + '".');
-        document.getElementById('planoStatus').textContent = 'Erro';
-        return;
-      }
-
-      const rawHeaders = matrix[headerIdx];
-      const headers = rawHeaders.map(h => normalizeKey(h));
-
-      const col = {
-        status: headers.findIndex(h => h === 'status'),
-        local: headers.findIndex(h => h === 'local'),
-        maq: headers.findIndex(h => h === 'maq'),
-        art: headers.findIndex(h => h === 'art.' || h === 'art'),
-        inicio: headers.findIndex(h => h === 'inicio'),
-        fim: headers.findIndex(h => h === 'fim'),
-        ordem: headers.findIndex(h => h === 'ordem'),
-        sku: headers.findIndex(h => h === 'sku'),
-        descricao: headers.findIndex(h => h === 'descricao'),
-        classe: headers.findIndex(h => h === 'classe'),
-        tipo: headers.findIndex(h => h === 'tipo'),
-        pcsCx: headers.findIndex(h => h.includes('pcs/cx') || h.includes('pc um')),
-        qtdPec: headers.findIndex(h => h.includes('qtd pec')),
-        totalCxPl: headers.findIndex(h => h.includes('total programado cx') || h.includes('total programado cx/pl')),
-        totalDzs: headers.findIndex(h => h.includes('total programado dz')),
-        pendenteCxPl: headers.findIndex(h => h.includes('pendente cx')),
-        pendenteDzs: headers.findIndex(h => h.includes('pendente dz')),
-        obs: headers.findIndex(h => h === 'obs')
-      };
-
-      // Identifica todas as colunas de dias (ex: 1/dez ... 31/dez ou serial Excel)
-      const dayCols = [];
-      for (let c = 0; c < rawHeaders.length; c++) {
-        const iso = parseExcelDate(rawHeaders[c]);
-        if (iso && c !== col.inicio && c !== col.fim) {
-          dayCols.push({ colIdx: c, dataIso: iso });
+        if (headerIdx === -1) {
+          alert('Não encontrei os cabeçalhos "LOCAL" e "SKU" na guia "' + sheetName + '".');
+          document.getElementById('planoStatus').textContent = 'Erro';
+          return;
         }
-      }
 
-      const parsedRows = [];
+        const rawHeaders = matrix[headerIdx];
+        const headers = rawHeaders.map(h => normalizeKey(h));
 
-      for (let i = headerIdx + 1; i < matrix.length; i++) {
-        const r = matrix[i];
-        const sku = String(r[col.sku] || '').trim();
-        const descricao = String(r[col.descricao] || '').trim();
-        const local = String(r[col.local] || '').trim();
+        const col = {
+          status: headers.findIndex(h => h === 'status'),
+          local: headers.findIndex(h => h === 'local'),
+          maq: headers.findIndex(h => h === 'maq'),
+          art: headers.findIndex(h => h === 'art.' || h === 'art'),
+          inicio: headers.findIndex(h => h === 'inicio'),
+          fim: headers.findIndex(h => h === 'fim'),
+          ordem: headers.findIndex(h => h === 'ordem'),
+          sku: headers.findIndex(h => h === 'sku'),
+          descricao: headers.findIndex(h => h === 'descricao'),
+          classe: headers.findIndex(h => h === 'classe'),
+          tipo: headers.findIndex(h => h === 'tipo'),
+          pcsCx: headers.findIndex(h => h.includes('pcs/cx') || h.includes('pc um')),
+          qtdPec: headers.findIndex(h => h.includes('qtd pec')),
+          totalCxPl: headers.findIndex(h => h.includes('total programado cx') || h.includes('total programado cx/pl')),
+          totalDzs: headers.findIndex(h => h.includes('total programado dz')),
+          pendenteCxPl: headers.findIndex(h => h.includes('pendente cx')),
+          pendenteDzs: headers.findIndex(h => h.includes('pendente dz')),
+          obs: headers.findIndex(h => h === 'obs')
+        };
 
-        if (!sku && !descricao) continue;
-        if (!local && !sku) continue;
-
-        const maq = String(r[col.maq] || '').trim();
-        const art = String(r[col.art] || '').trim();
-        const inicioIso = parseExcelDate(r[col.inicio]) || 'SEM_DATA';
-        const fimIso = parseExcelDate(r[col.fim]) || 'SEM_DATA';
-        const ordem = String(r[col.ordem] || '').trim();
-        const classe = String(r[col.classe] || '').trim().toUpperCase();
-        const tipo = String(r[col.tipo] || '').trim().toUpperCase();
-        const pcsCx = col.pcsCx >= 0 ? parseNumber(r[col.pcsCx]) : 0;
-
-        const totalOrdem = col.totalCxPl >= 0 ? parseNumber(r[col.totalCxPl]) : 0;
-        const totalDzs = col.totalDzs >= 0 ? parseNumber(r[col.totalDzs]) : 0;
-        const pendente = col.pendenteCxPl >= 0 ? parseNumber(r[col.pendenteCxPl]) : totalOrdem;
-        const obs = col.obs >= 0 ? String(r[col.obs] || '').trim() : '';
-
-        // Mapa diário { "2026-12-08": 21268.03, ... }
-        const dailyMap = {};
-        dayCols.forEach(dc => {
-          const val = parseNumber(r[dc.colIdx]);
-          if (val > 0) {
-            dailyMap[dc.dataIso] = val;
+        const dayCols = [];
+        for (let c = 0; c < rawHeaders.length; c++) {
+          const iso = parseExcelDate(rawHeaders[c]);
+          if (iso && c !== col.inicio && c !== col.fim) {
+            dayCols.push({ colIdx: c, dataIso: iso });
           }
-        });
+        }
 
-        // Enquanto não cruzamos com a COOIS, Real. SAP = 0 e Saldo = Total Ordem
-        const realSap = 0;
-        const saldo = Math.max(0, totalOrdem - realSap);
-        const pctOrdem = totalOrdem > 0 ? Math.min(100, Math.round((realSap / totalOrdem) * 100)) : 0;
+        const parsedRows = [];
 
-        parsedRows.push({
-          rowIndex: i + 1,
-          local,
-          maq,
-          art,
-          inicioIso,
-          fimIso,
-          ordem,
-          sku,
-          descricao,
-          classe,
-          tipo,
-          pcsCx,
-          totalOrdem,
-          totalDzs,
-          realSap,
-          pendente,
-          saldo,
-          pctOrdem,
-          obs,
-          dailyMap
-        });
+        for (let i = headerIdx + 1; i < matrix.length; i++) {
+          const r = matrix[i];
+          const sku = String(r[col.sku] || '').trim();
+          const descricao = String(r[col.descricao] || '').trim();
+          const local = String(r[col.local] || '').trim();
+
+          if (!sku && !descricao) continue;
+          if (!local && !sku) continue;
+
+          const maq = String(r[col.maq] || '').trim();
+          const art = String(r[col.art] || '').trim();
+          const inicioIso = parseExcelDate(r[col.inicio]) || 'SEM_DATA';
+          const fimIso = parseExcelDate(r[col.fim]) || 'SEM_DATA';
+          const ordem = String(r[col.ordem] || '').trim();
+          const classe = String(r[col.classe] || '').trim().toUpperCase();
+          const tipo = String(r[col.tipo] || '').trim().toUpperCase();
+          const pcsCx = col.pcsCx >= 0 ? parseNumber(r[col.pcsCx]) : 0;
+
+          const totalOrdem = col.totalCxPl >= 0 ? parseNumber(r[col.totalCxPl]) : 0;
+          const totalDzs = col.totalDzs >= 0 ? parseNumber(r[col.totalDzs]) : 0;
+          const pendente = col.pendenteCxPl >= 0 ? parseNumber(r[col.pendenteCxPl]) : totalOrdem;
+          const obs = col.obs >= 0 ? String(r[col.obs] || '').trim() : '';
+
+          const dailyMap = {};
+          dayCols.forEach(dc => {
+            const val = parseNumber(r[dc.colIdx]);
+            if (val > 0) {
+              dailyMap[dc.dataIso] = val;
+            }
+          });
+
+          const realSap = 0;
+          const saldo = Math.max(0, totalOrdem - realSap);
+          const pctOrdem = totalOrdem > 0 ? Math.min(100, Math.round((realSap / totalOrdem) * 100)) : 0;
+
+          parsedRows.push({
+            rowIndex: i + 1,
+            local,
+            maq,
+            art,
+            inicioIso,
+            fimIso,
+            ordem,
+            sku,
+            descricao,
+            classe,
+            tipo,
+            pcsCx,
+            totalOrdem,
+            totalDzs,
+            realSap,
+            pendente,
+            saldo,
+            pctOrdem,
+            obs,
+            dailyMap
+          });
+        }
+
+        rawRows = parsedRows;
+
+        if (dayCols.length > 0 && !dayCols.some(d => d.dataIso === refDateInput.value)) {
+          refDateInput.value = dayCols[0].dataIso;
+        }
+
+        document.getElementById('cardPlano').classList.add('loaded');
+        document.getElementById('planoFileName').textContent = `${file.name} • Guia "${sheetName}" (${rawRows.length} itens)`;
+        document.getElementById('planoStatus').textContent = 'Carregado ✓';
+
+        popularFiltrosDinamicos();
+        updateKpisAndCounts();
+        renderTable();
+        savePlanoToCloud(file.name, sheetName, parsedRows);
+      } catch (err) {
+        console.error(err);
+        alert('Erro ao ler a planilha: ' + err.message);
+        document.getElementById('planoStatus').textContent = 'Erro';
       }
-
-      rawRows = parsedRows;
-
-      // Ajusta automaticamente a Data Base para o primeiro dia encontrado na planilha, se a data atual não estiver nela
-      if (dayCols.length > 0 && !dayCols.some(d => d.dataIso === refDateInput.value)) {
-        refDateInput.value = dayCols[0].dataIso;
-      }
-
-      document.getElementById('cardPlano').classList.add('loaded');
-      document.getElementById('planoFileName').textContent = `${file.name} • Guia "${sheetName}" (${rawRows.length} itens)`;
-      document.getElementById('planoStatus').textContent = 'Carregado ✓';
-
-      popularFiltrosDinamicos();
-      updateKpisAndCounts();
-      renderTable();
-      savePlanoToCloud(file.name, sheetName, parsedRows);
-    } catch (err) {
-      console.error(err);
-      alert('Erro ao ler a planilha: ' + err.message);
-      document.getElementById('planoStatus').textContent = 'Erro';
-    }
+    }, 30);
   };
   reader.readAsArrayBuffer(file);
 }
@@ -484,15 +485,10 @@ function updateKpisAndCounts() {
   const semiRows = rawRows.filter(r => r.classe === 'SEMI');
   const acabRows = rawRows.filter(r => r.classe === 'ACAB');
 
-  // 1. Total Programado Semi - Acabado PL
   const totalSemiPl = semiRows.reduce((acc, r) => acc + r.totalOrdem, 0);
-  // 2. Total Programado - Acabado = CX
   const totalAcabCx = acabRows.reduce((acc, r) => acc + r.totalOrdem, 0);
-  // 3. Total Programado Semi - Acabado DZ
   const totalSemiDz = semiRows.reduce((acc, r) => acc + r.totalDzs, 0);
-  // 4. Total Programado - Acabado = DZ
   const totalAcabDz = acabRows.reduce((acc, r) => acc + r.totalDzs, 0);
-  // 5 e 6. Realizado Semi - Acabado DZ e Realizado - Acabado = DZ (aguardando COOIS)
   const realSemiDz = 0;
   const realAcabDz = 0;
 
