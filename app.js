@@ -10,45 +10,56 @@ const firebaseConfig = {
 const COLLECTION_NAME = "pcp_escolha_fornos";
 let db = null;
 
-// Hash SHA-256 da senha de importação ("pcp1502")
-const SENHA_IMPORTACAO_SHA256 = "21ccd9afae999c39bc7469e54e507e03b831ad353a5c7bf424a2b1c0929e66c0";
+// Hash compatível com qualquer ambiente (file://, http:// e https://) para "pcp1502"
+function hashSimples(texto) {
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0, ch; i < texto.length; i++) {
+    ch = texto.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
+}
+
+const SENHA_HASH_COMPAT = hashSimples("pcp1502");
 
 let rawRows = [];
 let currentTab = 'todas';
 
-// =========================================================================
-// 1. VALIDAÇÃO DE SENHA VIA SHA-256 PARA IMPORTAÇÃO
-// =========================================================================
-async function gerarSha256Hex(texto) {
-  const dados = new TextEncoder().encode(texto);
-  if (window.crypto && window.crypto.subtle) {
-    const hashBuffer = await window.crypto.subtle.digest("SHA-256", dados);
-    return Array.from(new Uint8Array(hashBuffer))
-      .map(b => b.toString(16).padStart(2, "0"))
-      .join("");
-  }
-  return "";
+function setPasso(msg, statusTexto = null) {
+  const meta = document.getElementById('planoCloudMeta');
+  if (meta) meta.textContent = msg;
+  const st = document.getElementById('planoStatus');
+  if (st && statusTexto) st.textContent = statusTexto;
 }
 
-async function verificarSenhaImportacao() {
+// =========================================================================
+// 1. SENHA SEM BLOQUEIO DE CRYPTO.SUBTLE
+// =========================================================================
+function verificarSenhaImportacao() {
   if (sessionStorage.getItem("pcp_import_unlocked") === "1") {
     return true;
   }
   const digitada = prompt("🔒 Área restrita do PCP.\nDigite a senha para importar ou atualizar planilhas:");
-  if (digitada === null) return false;
-
-  const hashDigitado = await gerarSha256Hex(digitada.trim());
-  if (hashDigitado === SENHA_IMPORTACAO_SHA256) {
+  if (digitada === null) {
+    setPasso("Importação cancelada pelo usuário.", "Selecionar");
+    return false;
+  }
+  if (hashSimples(digitada.trim()) === SENHA_HASH_COMPAT) {
     sessionStorage.setItem("pcp_import_unlocked", "1");
     return true;
   }
-
   alert("❌ Senha incorreta! Importação bloqueada.");
+  setPasso("Senha incorreta.", "Selecionar");
   return false;
 }
 
-async function abrirSeletor(inputId) {
-  if (!(await verificarSenhaImportacao())) return;
+function abrirSeletor(inputId) {
+  setPasso("Passo 1: Clique recebido no card...", "Aguardando");
+  if (!verificarSenhaImportacao()) return;
+  setPasso("Passo 2: Senha validada. Abrindo seletor de arquivo...", "Selecionar");
   const inp = document.getElementById(inputId);
   if (inp) inp.click();
 }
@@ -58,14 +69,20 @@ function setupDragAndDrop(cardId, handlerFn) {
   if (!card) return;
   card.addEventListener('dragover', (e) => {
     e.preventDefault();
+    e.stopPropagation();
     card.classList.add('dragover');
   });
-  card.addEventListener('dragleave', () => card.classList.remove('dragover'));
-  card.addEventListener('drop', async (e) => {
+  card.addEventListener('dragleave', (e) => {
     e.preventDefault();
     card.classList.remove('dragover');
-    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      if (!(await verificarSenhaImportacao())) return;
+  });
+  card.addEventListener('drop', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    card.classList.remove('dragover');
+    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+      setPasso("Passo 1: Arquivo solto no card...", "Lendo...");
+      if (!verificarSenhaImportacao()) return;
       handlerFn(e.dataTransfer.files[0]);
     }
   });
@@ -75,8 +92,10 @@ setupDragAndDrop('cardPlano', processarArquivoPlano);
 
 document.getElementById('inputPlano').addEventListener('change', (e) => {
   if (e.target.files && e.target.files[0]) {
-    processarArquivoPlano(e.target.files[0]);
+    const arq = e.target.files[0];
     e.target.value = '';
+    setPasso(`Passo 3: Arquivo selecionado (${arq.name}, ${(arq.size / 1024).toFixed(0)} KB)...`, "Lendo...");
+    processarArquivoPlano(arq);
   }
 });
 
@@ -130,7 +149,7 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
 });
 
 // =========================================================================
-// 3. FUNÇÕES AUXILIARES DE DATA, NÚMERO E TEXTO
+// 3. FUNÇÕES AUXILIARES
 // =========================================================================
 function inferYearForMonth(monthNum) {
   const now = new Date();
@@ -222,30 +241,39 @@ function getNowBR() {
 }
 
 // =========================================================================
-// 4. LEITURA DA PLANILHA (GUIA "Programação fornos" - APENAS 1 ABA)
+// 4. LEITURA DO ARQUIVO
 // =========================================================================
 function processarArquivoPlano(file) {
   if (typeof XLSX === 'undefined') {
-    alert('A biblioteca de leitura Excel (SheetJS) não carregou. Recarregue a página (Ctrl+F5).');
+    alert('Biblioteca SheetJS (XLSX) não encontrada.');
+    setPasso("Erro: SheetJS não carregou.", "Erro");
     return;
   }
 
-  document.getElementById('planoStatus').textContent = 'Lendo...';
+  setPasso("Passo 4: Lendo bytes do arquivo...", "Lendo...");
   const reader = new FileReader();
+
+  reader.onerror = () => {
+    setPasso("Erro ao ler o arquivo no navegador.", "Erro");
+  };
+
   reader.onload = (evt) => {
+    setPasso("Passo 5: Extraindo aba Programação fornos...", "Lendo...");
     setTimeout(() => {
       try {
-        const dataBuffer = evt.target.result;
-        const metaWb = XLSX.read(dataBuffer, { type: 'array', bookSheets: true });
+        const buffer = evt.target.result;
+        const metaWb = XLSX.read(buffer, { type: 'array', bookSheets: true });
         const sheetNames = metaWb.SheetNames || [];
         const sheetName = sheetNames.find(n => normalizeKey(n).includes('programacao fornos'))
           || sheetNames.find(n => normalizeKey(n).includes('forno'))
           || sheetNames[0];
 
-        const wb = XLSX.read(dataBuffer, { type: 'array', sheets: [sheetName] });
+        setPasso(`Passo 6: Carregando guia "${sheetName}"...`, "Lendo...");
+        const wb = XLSX.read(buffer, { type: 'array', sheets: [sheetName] });
         const ws = wb.Sheets[sheetName];
         const matrix = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
 
+        setPasso(`Passo 7: Mapeando ${matrix.length} linhas...`, "Lendo...");
         let headerIdx = matrix.findIndex(row =>
           row.some(cell => normalizeKey(cell) === 'local') &&
           row.some(cell => normalizeKey(cell) === 'sku')
@@ -253,7 +281,7 @@ function processarArquivoPlano(file) {
 
         if (headerIdx === -1) {
           alert('Não encontrei os cabeçalhos "LOCAL" e "SKU" na guia "' + sheetName + '".');
-          document.getElementById('planoStatus').textContent = 'Erro';
+          setPasso(`Cabeçalhos LOCAL/SKU não encontrados em "${sheetName}".`, "Erro");
           return;
         }
 
@@ -363,19 +391,21 @@ function processarArquivoPlano(file) {
         popularFiltrosDinamicos();
         updateKpisAndCounts();
         renderTable();
+        setPasso(`Carregado com sucesso (${rawRows.length} itens). Enviando à nuvem...`, 'Carregado ✓');
         savePlanoToCloud(file.name, sheetName, parsedRows);
       } catch (err) {
         console.error(err);
         alert('Erro ao ler a planilha: ' + err.message);
-        document.getElementById('planoStatus').textContent = 'Erro';
+        setPasso("Erro ao processar: " + err.message, "Erro");
       }
-    }, 30);
+    }, 50);
   };
+
   reader.readAsArrayBuffer(file);
 }
 
 // =========================================================================
-// 5. FIREBASE FIRESTORE (PERSISTÊNCIA NA NUVEM)
+// 5. FIREBASE FIRESTORE
 // =========================================================================
 async function savePlanoToCloud(fileName, sheetName, rows) {
   if (!db) return;
@@ -383,7 +413,6 @@ async function savePlanoToCloud(fileName, sheetName, rows) {
   const meta = document.getElementById('planoCloudMeta');
   badge.className = "cloud-badge syncing";
   badge.textContent = "🔄 Salvando na nuvem...";
-  meta.textContent = "Sincronizando dados...";
 
   try {
     const CHUNK_SIZE = 500;
@@ -405,12 +434,12 @@ async function savePlanoToCloud(fileName, sheetName, rows) {
 
     badge.className = "cloud-badge online";
     badge.textContent = "☁️ Nuvem Sincronizada";
-    meta.textContent = `☁️ Salvo na nuvem em ${nowStr}`;
+    if (meta) meta.textContent = `☁️ Salvo na nuvem em ${nowStr}`;
   } catch (err) {
     console.error("Erro ao salvar na nuvem:", err);
     badge.className = "cloud-badge offline";
     badge.textContent = "⚠️ Modo Local (erro nuvem)";
-    meta.textContent = `Erro: ${err.code || err.message}`;
+    if (meta) meta.textContent = `Erro nuvem: ${err.code || err.message}`;
   }
 }
 
@@ -462,7 +491,7 @@ async function initCloudSync() {
 }
 
 // =========================================================================
-// 6. CÁLCULO DOS CARDS, FILTROS E RENDERIZAÇÃO DA TABELA
+// 6. CARDS, FILTROS E TABELA
 // =========================================================================
 function popularFiltrosDinamicos() {
   const locais = Array.from(new Set(rawRows.map(r => r.local).filter(Boolean))).sort();
