@@ -53,7 +53,7 @@ function setupDragAndDrop(cardId, handlerFn) {
   });
   card.addEventListener('dragleave', (e) => {
     e.preventDefault();
-    card.classList.remove('dragover');
+    e.classList.remove('dragover');
   });
   card.addEventListener('drop', (e) => {
     e.preventDefault();
@@ -230,10 +230,7 @@ function calcularStatusLinha(row) {
   const hojeIso = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
   const fimIso = row.fimIso && row.fimIso !== 'SEM_DATA' ? row.fimIso : null;
 
-  if (totalOrdem > 0 && realSap >= totalOrdem && (!fimIso || fimIso >= hojeIso)) {
-    return 'Ordem Concluída';
-  }
-  if (totalOrdem > 0 && realSap >= totalOrdem && fimIso && fimIso < hojeIso) {
+  if (totalOrdem > 0 && realSap >= totalOrdem) {
     return 'Ordem Concluída';
   }
   if (fimIso && fimIso < hojeIso && pendente > 0) {
@@ -245,38 +242,32 @@ function calcularStatusLinha(row) {
   return 'Sem Programação';
 }
 
-// Conversão revisada para Dúzias (DZ) usando Coluna Q (PCS/CX), Coluna S (PC UM) e UM do SAP (Coluna P)
+// Converte quantidade do SAP para Dúzias usando Coluna S (peças por pallet/UM) e Coluna Q (PCS/CX)
 function converterSapParaDuzias(qtdSap, umSap, row) {
   const q = Number(qtdSap || 0);
   if (q <= 0) return 0;
 
   const um = String(umSap || '').trim().toUpperCase();
-  const pcsCx = Number(row.pcsCx || 0); // Coluna Q (PCS/CX)
-  const pcUm = Number(row.pcUm || 0);   // Coluna S (PC UM)
-  const uniBasica = String(row.uniBasica || '').trim().toUpperCase();
+  const pecasPorPalet = Number(row.pcUm || 0) > 0 ? Number(row.pcUm || 0) : Number(row.pcsCx || 0);
+  const pcsCx = Number(row.pcsCx || 0) > 0 ? Number(row.pcsCx || 0) : pecasPorPalet;
 
+  if (um === 'PL') {
+    return pecasPorPalet > 0 ? (q * pecasPorPalet) / 12 : q / 12;
+  }
   if (um === 'PEC' || um === 'PC') {
     return q / 12;
   }
   if (um === 'JG') {
-    const fatorJg = pcUm > 0 ? pcUm : pcsCx;
+    const fatorJg = Number(row.pcUm || 0) > 0 ? Number(row.pcUm || 0) : pcsCx;
     return fatorJg > 0 ? (q * fatorJg) / 12 : q / 12;
   }
-  if (um === 'PL' || um === 'BOX' || um === 'CX') {
-    const fatorCxPl = pcsCx > 0 ? pcsCx : pcUm;
-    return fatorCxPl > 0 ? (q * fatorCxPl) / 12 : q / 12;
+  if (um === 'BOX' || um === 'CX') {
+    return pcsCx > 0 ? (q * pcsCx) / 12 : q / 12;
   }
 
-  if (uniBasica === 'PC' && pcsCx <= 1) {
-    return q / 12;
-  }
-  const fator = pcsCx > 0 ? pcsCx : pcUm;
-  return fator > 0 ? (q * fator) / 12 : q / 12;
+  return pecasPorPalet > 0 ? (q * pecasPorPalet) / 12 : q / 12;
 }
 
-// =========================================================================
-// LEITURA DO PLANO (GUIA "Programação fornos")
-// =========================================================================
 function processarArquivoPlano(file) {
   if (typeof XLSX === 'undefined') {
     alert('Biblioteca SheetJS (XLSX) não carregou. Verifique a conexão ou recarregue com Ctrl+Shift+R.');
@@ -452,10 +443,6 @@ function processarArquivoPlano(file) {
   reader.readAsArrayBuffer(file);
 }
 
-// =========================================================================
-// LEITURA DO RELATÓRIO SAP (COOIS):
-// Coluna B (1) = Ordem | Coluna D (3) = Material | Coluna O (14) = Qtd Boa | Coluna P (15) = UM
-// =========================================================================
 function processarArquivoSap(file) {
   if (typeof XLSX === 'undefined') {
     alert('Biblioteca SheetJS (XLSX) não carregou. Verifique a conexão ou recarregue com Ctrl+Shift+R.');
@@ -485,10 +472,10 @@ function processarArquivoSap(file) {
           return;
         }
 
-        const orderIdx = 1; // Coluna B
-        const matIdx = 3;   // Coluna D
-        const qtdIdx = 14;  // Coluna O
-        const umIdx = 15;   // Coluna P
+        const orderIdx = 1;
+        const matIdx = 3;
+        const qtdIdx = 14;
+        const umIdx = 15;
 
         const newByOrder = new Map();
         const newByMat = new Map();
@@ -553,12 +540,8 @@ function recalcularCruzamentoSap() {
   const countBySku = new Map();
 
   rawRows.forEach(r => {
-    if (r.ordem) {
-      countByOrder.set(r.ordem, (countByOrder.get(r.ordem) || 0) + 1);
-    }
-    if (r.sku) {
-      countBySku.set(r.sku, (countBySku.get(r.sku) || 0) + 1);
-    }
+    if (r.ordem) countByOrder.set(r.ordem, (countByOrder.get(r.ordem) || 0) + 1);
+    if (r.sku) countBySku.set(r.sku, (countBySku.get(r.sku) || 0) + 1);
   });
 
   rawRows.forEach(r => {
@@ -569,17 +552,14 @@ function recalcularCruzamentoSap() {
       const lista = sapByOrder.get(r.ordem) || [];
       const div = countByOrder.get(r.ordem) || 1;
       lista.forEach(item => {
-        const share = item.qtdBoa / div;
-        realSap += share;
-        // Total em dúzias sem diluir por múltiplas linhas do mesmo SKU para refletir o volume convertido
+        realSap += item.qtdBoa / div;
         realSapDz += converterSapParaDuzias(item.qtdBoa, item.um, r);
       });
     } else if (r.sku && sapByMaterial.has(r.sku)) {
       const lista = sapByMaterial.get(r.sku) || [];
       const div = countBySku.get(r.sku) || 1;
       lista.forEach(item => {
-        const share = item.qtdBoa / div;
-        realSap += share;
+        realSap += item.qtdBoa / div;
         realSapDz += converterSapParaDuzias(item.qtdBoa, item.um, r);
       });
     }
@@ -589,7 +569,6 @@ function recalcularCruzamentoSap() {
     r.pendente = calcPendente(r.totalOrdem, realSap);
     r.pctOrdem = r.totalOrdem > 0 ? Math.min(100, Math.round((realSap / r.totalOrdem) * 100)) : 0;
 
-    // Fora do Programado (SEMI): programado zero com saída/realizado > 0 OU realizado/saída acima do programado (ex: prog 2 e saiu 3)
     const programadoZero = (r.totalOrdem || 0) <= 0 && Object.keys(r.dailyMap || {}).length === 0;
     const saiuAcimaDoProgramado = r.totalOrdem > 0 && realSap > r.totalOrdem;
     r.foraDoProgramado = r.classe === 'SEMI' && ((programadoZero && realSap > 0) || saiuAcimaDoProgramado);
@@ -597,9 +576,6 @@ function recalcularCruzamentoSap() {
   });
 }
 
-// =========================================================================
-// FIREBASE FIRESTORE (NÃO BLOQUEANTE)
-// =========================================================================
 async function savePlanoToCloud(fileName, sheetName, rows) {
   if (!db) return;
   const badge = document.getElementById('cloudBadge');
@@ -680,9 +656,7 @@ async function initCloudSync() {
   }
 
   try {
-    if (!firebase.apps.length) {
-      firebase.initializeApp(firebaseConfig);
-    }
+    if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
     db = firebase.firestore();
 
     const sapMetaSnap = await db.collection(COLLECTION_NAME).doc("sap_meta").get();
@@ -731,9 +705,7 @@ async function initCloudSync() {
       let allRows = [];
       for (let c = 0; c < (meta.totalChunks || 1); c++) {
         const chunkSnap = await db.collection(COLLECTION_NAME).doc(`plano_chunk_${c}`).get();
-        if (chunkSnap.exists) {
-          allRows = allRows.concat(chunkSnap.data().rows || []);
-        }
+        if (chunkSnap.exists) allRows = allRows.concat(chunkSnap.data().rows || []);
       }
 
       if (allRows.length > 0 && rawRows.length === 0) {
@@ -743,10 +715,7 @@ async function initCloudSync() {
           Object.keys(dailyMap).forEach(d => dateSet.add(d));
           if (r.inicioIso && r.inicioIso !== 'SEM_DATA') dateSet.add(r.inicioIso);
           if (r.fimIso && r.fimIso !== 'SEM_DATA') dateSet.add(r.fimIso);
-          const rowObj = {
-            ...r,
-            dailyMap
-          };
+          const rowObj = { ...r, dailyMap };
           rowObj.periodoInfo = computeRowPeriodoInfo(rowObj);
           rowObj.status = calcularStatusLinha(rowObj);
           return rowObj;
@@ -796,9 +765,7 @@ function computeRowPeriodoInfo(row) {
   entries.forEach(([iso, qtd]) => {
     const dentroInicio = !startIso || iso >= startIso;
     const dentroFim = !endIso || iso <= endIso;
-    if (dentroInicio && dentroFim) {
-      somaPeriodoDz += qtd;
-    }
+    if (dentroInicio && dentroFim) somaPeriodoDz += qtd;
   });
 
   if (somaPeriodoDz === 0 && entries.length > 0 && !startIso && !endIso) {
@@ -819,9 +786,7 @@ function getRowPeriodoInfo(row) {
 function rowCoversDate(row, targetIso) {
   if (!targetIso || targetIso === 'TODAS') return true;
   const pInfo = getRowPeriodoInfo(row);
-  if (pInfo.startIso && pInfo.endIso) {
-    return targetIso >= pInfo.startIso && targetIso <= pInfo.endIso;
-  }
+  if (pInfo.startIso && pInfo.endIso) return targetIso >= pInfo.startIso && targetIso <= pInfo.endIso;
   if (pInfo.startIso) return targetIso >= pInfo.startIso;
   if (pInfo.endIso) return targetIso <= pInfo.endIso;
   return Boolean(row.dailyMap && row.dailyMap[targetIso] > 0);
@@ -855,18 +820,13 @@ function updateKpisAndCounts() {
   const totalSemiDz = semiRows.reduce((acc, r) => acc + r.totalDzs, 0);
   const totalAcabDz = acabRows.reduce((acc, r) => acc + r.totalDzs, 0);
 
-  // Soma única por SKU para evitar duplicidade quando o mesmo SKU aparece em várias linhas
   const skuSemiDzMap = new Map();
   semiRows.forEach(r => {
-    if (r.sku && !skuSemiDzMap.has(r.sku)) {
-      skuSemiDzMap.set(r.sku, r.realSapDz || 0);
-    }
+    if (r.sku && !skuSemiDzMap.has(r.sku)) skuSemiDzMap.set(r.sku, r.realSapDz || 0);
   });
   const skuAcabDzMap = new Map();
   acabRows.forEach(r => {
-    if (r.sku && !skuAcabDzMap.has(r.sku)) {
-      skuAcabDzMap.set(r.sku, r.realSapDz || 0);
-    }
+    if (r.sku && !skuAcabDzMap.has(r.sku)) skuAcabDzMap.set(r.sku, r.realSapDz || 0);
   });
 
   const realSemiDz = Array.from(skuSemiDzMap.values()).reduce((acc, v) => acc + v, 0);
@@ -916,8 +876,7 @@ function getFilteredRows() {
 
     if (terms.length > 0) {
       const hay = normalizeKey(`${r.status} ${r.local} ${r.maq} ${r.art} ${r.ordem} ${r.sku} ${r.descricao} ${r.classe} ${r.tipo}`);
-      const matched = terms.some(term => hay.includes(term));
-      if (!matched) return false;
+      if (!terms.some(term => hay.includes(term))) return false;
     }
     return true;
   });
@@ -1051,9 +1010,7 @@ function renderTable() {
 }
 
 function exportarExcel(tipo) {
-  if (rawRows.length === 0) {
-    return alert('Importe a planilha antes de exportar.');
-  }
+  if (rawRows.length === 0) return alert('Importe a planilha antes de exportar.');
 
   let lista = rawRows;
   let nomeAba = 'Programacao_Fornos_Todas';
