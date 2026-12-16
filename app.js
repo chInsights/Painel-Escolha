@@ -242,26 +242,20 @@ function calcularStatusLinha(row) {
   return 'Sem Programação';
 }
 
-// Nova conta: (Quantidade realizada na COOIS * Coluna Q [PCS/CX]) / 12
+// Conta solicitada: (Quantidade realizada na COOIS * Coluna Q [PCS/CX]) / 12
 function converterSapParaDuzias(qtdSap, umSap, row) {
   const q = Number(qtdSap || 0);
   if (q <= 0) return 0;
 
   const um = String(umSap || '').trim().toUpperCase();
-  const colQ = Number(row.pcsCx || 0); // Coluna Q (PCS/CX)
-  const colS = Number(row.pcUm || 0);  // Coluna S (PC UM - fallback)
-
   if (um === 'PEC' || um === 'PC') {
     return q / 12;
   }
 
-  const fatorColunaQ = colQ > 0 ? colQ : colS;
-  return fatorColunaQ > 0 ? (q * fatorColunaQ) / 12 : q / 12;
+  const colQ = Number(row.pcsCx || 0);
+  return colQ > 0 ? (q * colQ) / 12 : q / 12;
 }
 
-// =========================================================================
-// LEITURA DO PLANO (GUIA "Programação fornos")
-// =========================================================================
 function processarArquivoPlano(file) {
   if (typeof XLSX === 'undefined') {
     alert('Biblioteca SheetJS (XLSX) não carregou. Verifique a conexão ou recarregue com Ctrl+Shift+R.');
@@ -324,9 +318,9 @@ function processarArquivoPlano(file) {
           obs: headers.findIndex(h => h === 'obs')
         };
 
-        const idxPcsCx = col.pcsCx >= 0 ? col.pcsCx : 16;   // Coluna Q
-        const idxUniBasica = col.uniBasica >= 0 ? col.uniBasica : 17; // Coluna R
-        const idxPcUm = col.pcUm >= 0 ? col.pcUm : 18;      // Coluna S
+        const idxPcsCx = col.pcsCx >= 0 ? col.pcsCx : 16;
+        const idxUniBasica = col.uniBasica >= 0 ? col.uniBasica : 17;
+        const idxPcUm = col.pcUm >= 0 ? col.pcUm : 18;
 
         const dayCols = [];
         for (let c = 0; c < rawHeaders.length; c++) {
@@ -437,10 +431,6 @@ function processarArquivoPlano(file) {
   reader.readAsArrayBuffer(file);
 }
 
-// =========================================================================
-// LEITURA DO RELATÓRIO SAP (COOIS):
-// Coluna B (1) = Ordem | Coluna D (3) = Material | Coluna O (14) = Qtd Boa | Coluna P (15) = UM
-// =========================================================================
 function processarArquivoSap(file) {
   if (typeof XLSX === 'undefined') {
     alert('Biblioteca SheetJS (XLSX) não carregou. Verifique a conexão ou recarregue com Ctrl+Shift+R.');
@@ -470,10 +460,10 @@ function processarArquivoSap(file) {
           return;
         }
 
-        const orderIdx = 1; // Coluna B
-        const matIdx = 3;   // Coluna D
-        const qtdIdx = 14;  // Coluna O
-        const umIdx = 15;   // Coluna P
+        const orderIdx = 1;
+        const matIdx = 3;
+        const qtdIdx = 14;
+        const umIdx = 15;
 
         const newByOrder = new Map();
         const newByMat = new Map();
@@ -576,9 +566,6 @@ function recalcularCruzamentoSap() {
   });
 }
 
-// =========================================================================
-// FIREBASE FIRESTORE (NÃO BLOQUEANTE)
-// =========================================================================
 async function savePlanoToCloud(fileName, sheetName, rows) {
   if (!db) return;
   const badge = document.getElementById('cloudBadge');
