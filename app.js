@@ -242,7 +242,6 @@ function calcularStatusLinha(row) {
   return 'Sem Programação';
 }
 
-// Busca o número logo após a sigla "PL" (ex.: "PL 798 PC..." -> 798, "PL 5320 PCS..." -> 5320)
 function extrairNumeroAposPl(texto) {
   const str = String(texto || '').trim();
   if (!str) return 0;
@@ -254,7 +253,6 @@ function extrairNumeroAposPl(texto) {
   return 0;
 }
 
-// Conversão para dúzias: pega a quantidade de PL/SAP, multiplica pelo número após "PL" e divide por 12
 function converterSapParaDuzias(qtdSap, umSap, row, sapDesc = '') {
   const q = Number(qtdSap || 0);
   if (q <= 0) return 0;
@@ -264,12 +262,16 @@ function converterSapParaDuzias(qtdSap, umSap, row, sapDesc = '') {
     return q / 12;
   }
 
-  const qtdPecasPl =
-    extrairNumeroAposPl(sapDesc) ||
+  const pecasPl =
     extrairNumeroAposPl(row && row.descricao) ||
-    Number((row && row.pcsCx) || 0);
+    extrairNumeroAposPl(sapDesc);
 
-  return qtdPecasPl > 0 ? (q * qtdPecasPl) / 12 : q / 12;
+  if (um === 'PL' || pecasPl > 0) {
+    return pecasPl > 0 ? (q * pecasPl) / 12 : q / 12;
+  }
+
+  const colQ = Number((row && row.pcsCx) || 0);
+  return colQ > 0 ? (q * colQ) / 12 : q / 12;
 }
 
 function processarArquivoPlano(file) {
@@ -449,7 +451,6 @@ function processarArquivoPlano(file) {
   reader.readAsArrayBuffer(file);
 }
 
-// Leitura da COOIS filtrando apenas o que existe na planilha (estilo PROCV) e focando PL
 function processarArquivoSap(file) {
   if (typeof XLSX === 'undefined') {
     alert('Biblioteca SheetJS (XLSX) não carregou. Verifique a conexão ou recarregue com Ctrl+Shift+R.');
@@ -504,7 +505,6 @@ function processarArquivoSap(file) {
 
           if (!ordem && !material) continue;
 
-          // PROCV: só considera o que está na planilha de programação
           if (hasPlanLoaded) {
             const matchOrder = ordem && planOrders.has(ordem);
             const matchSku = material && planSkus.has(material);
@@ -847,9 +847,24 @@ function updateKpisAndCounts() {
   const totalSemiDz = semiRows.reduce((acc, r) => acc + r.totalDzs, 0);
   const totalAcabDz = acabRows.reduce((acc, r) => acc + r.totalDzs, 0);
 
-  const realSemiDz = semiRows.reduce((acc, r) => acc + (r.realSapDz || 0), 0);
-  const realAcabDz = acabRows.reduce((acc, r) => acc + (r.realSapDz || 0), 0);
-  const foraProgDz = foraProgRows.reduce((acc, r) => acc + (r.realSapDz || 0), 0);
+  const semiPorSku = new Map();
+  semiRows.forEach(r => {
+    if (r.sku) semiPorSku.set(r.sku, Math.max(semiPorSku.get(r.sku) || 0, r.realSapDz || 0));
+  });
+
+  const acabPorSku = new Map();
+  acabRows.forEach(r => {
+    if (r.sku) acabPorSku.set(r.sku, Math.max(acabPorSku.get(r.sku) || 0, r.realSapDz || 0));
+  });
+
+  const foraPorSku = new Map();
+  foraProgRows.forEach(r => {
+    if (r.sku) foraPorSku.set(r.sku, Math.max(foraPorSku.get(r.sku) || 0, r.realSapDz || 0));
+  });
+
+  const realSemiDz = Array.from(semiPorSku.values()).reduce((acc, v) => acc + v, 0);
+  const realAcabDz = Array.from(acabPorSku.values()).reduce((acc, v) => acc + v, 0);
+  const foraProgDz = Array.from(foraPorSku.values()).reduce((acc, v) => acc + v, 0);
 
   document.getElementById('kpiSemiPl').textContent = `${formatQty(totalSemiPl, 0)} pl`;
   document.getElementById('kpiSemiPlSub').textContent = `${semiRows.length} itens Semi-Acabado`;
