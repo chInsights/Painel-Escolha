@@ -242,30 +242,21 @@ function calcularStatusLinha(row) {
   return 'Sem Programação';
 }
 
-// Converte quantidade do SAP para Dúzias usando Coluna S (peças por pallet/UM) e Coluna Q (PCS/CX)
+// Nova conta: (Quantidade realizada na COOIS * Coluna Q [PCS/CX]) / 12
 function converterSapParaDuzias(qtdSap, umSap, row) {
   const q = Number(qtdSap || 0);
   if (q <= 0) return 0;
 
   const um = String(umSap || '').trim().toUpperCase();
-  const pecasPorPalet = Number(row.pcUm || 0) > 0 ? Number(row.pcUm || 0) : Number(row.pcsCx || 0);
-  const pcsCx = Number(row.pcsCx || 0) > 0 ? Number(row.pcsCx || 0) : pecasPorPalet;
+  const colQ = Number(row.pcsCx || 0); // Coluna Q (PCS/CX)
+  const colS = Number(row.pcUm || 0);  // Coluna S (PC UM - fallback)
 
   if (um === 'PEC' || um === 'PC') {
     return q / 12;
   }
-  if (um === 'JG') {
-    const fatorJg = Number(row.pcUm || 0) > 0 ? Number(row.pcUm || 0) : pcsCx;
-    return fatorJg > 0 ? (q * fatorJg) / 12 : q / 12;
-  }
-  if (um === 'PL') {
-    return pecasPorPalet > 0 ? (q * pecasPorPalet) / 12 : q / 12;
-  }
-  if (um === 'BOX' || um === 'CX') {
-    return pcsCx > 0 ? (q * pcsCx) / 12 : q / 12;
-  }
 
-  return pecasPorPalet > 0 ? (q * pecasPorPalet) / 12 : q / 12;
+  const fatorColunaQ = colQ > 0 ? colQ : colS;
+  return fatorColunaQ > 0 ? (q * fatorColunaQ) / 12 : q / 12;
 }
 
 // =========================================================================
@@ -333,9 +324,9 @@ function processarArquivoPlano(file) {
           obs: headers.findIndex(h => h === 'obs')
         };
 
-        const idxPcsCx = col.pcsCx >= 0 ? col.pcsCx : 16;
-        const idxUniBasica = col.uniBasica >= 0 ? col.uniBasica : 17;
-        const idxPcUm = col.pcUm >= 0 ? col.pcUm : 18;
+        const idxPcsCx = col.pcsCx >= 0 ? col.pcsCx : 16;   // Coluna Q
+        const idxUniBasica = col.uniBasica >= 0 ? col.uniBasica : 17; // Coluna R
+        const idxPcUm = col.pcUm >= 0 ? col.pcUm : 18;      // Coluna S
 
         const dayCols = [];
         for (let c = 0; c < rawHeaders.length; c++) {
