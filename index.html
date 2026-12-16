@@ -3,453 +3,802 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Controle de Produção — Escolha (Programação Fornos)</title>
-  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <title>PCP ESCOLHA | Controle de Produção - Escolha</title>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <style>
     :root {
-      --bg: #f4f6f9;
-      --card: #ffffff;
-      --text-main: #111827;
-      --text-muted: #6b7280;
-      --border: #e5e7eb;
-      --accent: #4f46e5;
-      --accent-soft: #eef2ff;
-      --success: #059669;
-      --warning: #d97706;
-      --info: #0284c7;
+      --bg-base: #f1f5f9;
+      --bg-card: #ffffff;
+      --bg-subtle: #f8fafc;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --text-main: #0f172a;
+      --text-muted: #64748b;
+      --accent: #2563eb;
+      --accent-soft: #eff6ff;
       --danger: #dc2626;
+      --danger-bg: #fef2f2;
+      --danger-border: #fecaca;
+      --warning: #d97706;
+      --warning-bg: #fffbeb;
+      --warning-border: #fde68a;
+      --success: #059669;
+      --success-bg: #ecfdf5;
+      --success-border: #a7f3d0;
+      --info: #0284c7;
+      --info-bg: #f0f9ff;
+      --info-border: #bae6fd;
+      --purple: #7c3aed;
+      --purple-bg: #f5f3ff;
+      --purple-border: #ddd6fe;
+      --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03);
     }
 
-    * { box-sizing: border-box; margin: 0; padding: 0; }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Inter', sans-serif; }
 
     body {
-      font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: var(--bg);
+      background: var(--bg-base);
       color: var(--text-main);
-      padding: 18px;
-      line-height: 1.45;
+      min-height: 100vh;
+      padding: 20px 24px;
     }
 
-    .container { max-width: 1540px; margin: 0 auto; }
-
-    .header-card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 18px 22px;
+    .topbar {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 12px;
       flex-wrap: wrap;
+      gap: 16px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 22px;
+      box-shadow: var(--shadow-sm);
       margin-bottom: 16px;
-      box-shadow: 0 1px 2px rgba(0,0,0,0.03);
     }
 
-    .header-title { font-size: 1.35rem; font-weight: 800; display: flex; align-items: center; gap: 10px; }
-    .badge-tag {
-      font-size: 0.72rem;
-      font-weight: 700;
+    .brand h1 {
+      font-size: 1.35rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: var(--text-main);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .badge-area {
       background: var(--accent-soft);
       color: var(--accent);
-      padding: 4px 10px;
+      border: 1px solid #bfdbfe;
+      font-size: 0.74rem;
+      padding: 3px 10px;
       border-radius: 999px;
-      text-transform: uppercase;
+      font-weight: 700;
     }
-    .header-sub { color: var(--text-muted); font-size: 0.88rem; margin-top: 2px; }
+
+    .brand p { color: var(--text-muted); font-size: 0.84rem; margin-top: 3px; }
+
+    .controls-top {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
 
     .cloud-badge {
-      padding: 7px 14px;
-      border-radius: 999px;
-      font-size: 0.8rem;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 12px;
+      border-radius: 10px;
+      font-size: 0.78rem;
       font-weight: 700;
-      border: 1px solid var(--border);
-      background: #f9fafb;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-strong);
+      color: var(--text-muted);
     }
-    .cloud-badge.online { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
-    .cloud-badge.syncing { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
-    .cloud-badge.offline { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
+    .cloud-badge.online { background: var(--success-bg); border-color: var(--success-border); color: var(--success); }
+    .cloud-badge.syncing { background: var(--warning-bg); border-color: var(--warning-border); color: var(--warning); }
+    .cloud-badge.offline { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger); }
 
     .upload-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
       gap: 14px;
       margin-bottom: 16px;
     }
 
     .upload-card {
-      background: var(--card);
-      border: 1.5px dashed #cbd5e1;
+      position: relative;
+      background: var(--bg-card);
+      border: 1.5px dashed var(--border-strong);
       border-radius: 14px;
-      padding: 16px 18px;
+      padding: 14px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
       cursor: pointer;
-      transition: all 0.15s ease;
+      box-shadow: var(--shadow-sm);
+      transition: all 0.2s ease;
+      user-select: none;
     }
-    .upload-card:hover, .upload-card.dragover { border-color: var(--accent); background: #fafaff; }
-    .upload-card.loaded { border-style: solid; border-color: #6ee7b7; background: #f8fffb; }
 
-    .upload-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-    .upload-title { font-weight: 700; font-size: 0.96rem; }
+    .upload-card:hover, .upload-card.dragover {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .upload-card.loaded {
+      border-style: solid;
+      border-color: var(--success);
+      background: #f0fdf4;
+    }
+
+    .file-input-invisible {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+      overflow: hidden;
+      pointer-events: none;
+    }
+
+    .upload-info h3 { font-size: 0.92rem; font-weight: 700; color: var(--text-main); margin-bottom: 3px; }
+    .upload-info p { font-size: 0.78rem; color: var(--text-muted); }
+    .upload-meta { font-size: 0.72rem; color: var(--accent); font-weight: 600; margin-top: 4px; }
+
     .upload-status {
       font-size: 0.75rem;
       font-weight: 700;
-      padding: 4px 10px;
-      border-radius: 999px;
-      background: #f3f4f6;
-      color: #374151;
+      padding: 6px 12px;
+      border-radius: 8px;
+      background: var(--bg-base);
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+      white-space: nowrap;
     }
-    .upload-card.loaded .upload-status { background: #d1fae5; color: #065f46; }
-    .upload-file { font-size: 0.84rem; color: var(--text-muted); margin-top: 6px; }
-    .upload-cloud { font-size: 0.78rem; color: var(--accent); margin-top: 4px; font-weight: 600; }
+
+    .upload-card.loaded .upload-status {
+      background: var(--success-bg);
+      color: var(--success);
+      border-color: var(--success-border);
+    }
 
     .kpi-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
-      gap: 12px;
-      margin-bottom: 16px;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+
+    @media (max-width: 1440px) {
+      .kpi-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 768px) {
+      .kpi-grid {
+        grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      }
     }
 
     .kpi-card {
-      background: var(--card);
+      background: var(--bg-card);
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 14px 16px;
-      border-top: 4px solid var(--accent);
+      padding: 13px 14px;
+      box-shadow: var(--shadow-sm);
+      min-width: 0;
+      border-top: 3px solid var(--border-strong);
     }
-    .kpi-label { font-size: 0.7rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; }
-    .kpi-value { font-size: 1.35rem; font-weight: 800; margin-top: 4px; font-variant-numeric: tabular-nums; }
-    .kpi-sub { font-size: 0.76rem; color: var(--text-muted); margin-top: 2px; }
 
-    .timeline-card {
-      display: none;
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 14px 16px;
-      margin-bottom: 16px;
-    }
-    .timeline-card.visible { display: block; }
-    .timeline-header { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
-    .timeline-title { font-weight: 700; font-size: 0.9rem; }
-    .timeline-stats { font-size: 0.8rem; color: var(--text-muted); font-weight: 600; }
-    .timeline-chips { display: flex; gap: 8px; flex-wrap: wrap; }
-    .timeline-chip {
-      background: #f8fafc;
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 6px 10px;
-      min-width: 72px;
-      text-align: center;
-    }
-    .timeline-chip-date { font-size: 0.7rem; color: var(--text-muted); font-weight: 700; }
-    .timeline-chip-qty { font-size: 0.86rem; font-weight: 800; color: var(--accent); margin-top: 2px; }
+    .kpi-card.kpi-semi { border-top-color: var(--purple); }
+    .kpi-card.kpi-acab { border-top-color: var(--accent); }
+    .kpi-card.kpi-real { border-top-color: var(--success); background: #f8fffc; }
+    .kpi-card.kpi-fora { border-top-color: var(--warning); background: #fffdf7; }
 
-    .controls-card {
-      background: var(--card);
+    .kpi-label {
+      font-size: 0.67rem;
+      color: var(--text-muted);
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.02em;
+      line-height: 1.3;
+    }
+
+    .kpi-value {
+      font-size: 1.26rem;
+      font-weight: 800;
+      margin: 6px 0 3px;
+      color: var(--text-main);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .kpi-sub {
+      font-size: 0.71rem;
+      color: var(--text-muted);
+      font-weight: 500;
+      line-height: 1.3;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .search-panel {
+      background: var(--bg-card);
       border: 1px solid var(--border);
       border-radius: 14px;
-      padding: 14px 16px;
+      padding: 13px 18px;
       margin-bottom: 14px;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
     }
 
-    .tabs-row {
+    .search-box {
+      flex: 1;
+      min-width: 240px;
       display: flex;
-      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      background: var(--bg-subtle);
+      border: 1.5px solid var(--border-strong);
+      border-radius: 10px;
+      padding: 9px 14px;
+      transition: 0.15s;
+    }
+
+    .search-box:focus-within {
+      border-color: var(--accent);
+      background: #fff;
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+    }
+
+    .search-box input {
+      border: none;
+      background: transparent;
+      width: 100%;
+      font-size: 0.88rem;
+      font-weight: 500;
+      color: var(--text-main);
+      outline: none;
+    }
+
+    .btn-clear-search {
+      background: #e2e8f0;
+      color: #475569;
+      border: none;
+      border-radius: 6px;
+      padding: 4px 9px;
+      font-size: 0.74rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: none;
+    }
+    .btn-clear-search:hover { background: #cbd5e1; color: var(--text-main); }
+
+    .search-actions {
+      display: flex;
       align-items: center;
       gap: 10px;
       flex-wrap: wrap;
-      margin-bottom: 12px;
     }
 
-    .tabs { display: flex; gap: 8px; flex-wrap: wrap; }
-    .tab-btn {
-      border: 1px solid var(--border);
-      background: #fff;
+    .search-actions select {
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-strong);
       color: var(--text-main);
-      padding: 7px 13px;
-      border-radius: 999px;
+      padding: 9px 12px;
+      border-radius: 10px;
       font-size: 0.82rem;
-      font-weight: 700;
+      font-weight: 600;
+      outline: none;
+      cursor: pointer;
+    }
+
+    .search-counter {
+      font-size: 0.79rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      padding: 0 4px;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .periodo-pill {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid #bfdbfe;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 800;
+      white-space: nowrap;
+    }
+
+    .toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: nowrap;
+      gap: 10px;
+      margin-bottom: 14px;
+      background: var(--bg-card);
+      padding: 6px 10px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow-sm);
+      overflow-x: auto;
+    }
+
+    .tabs-left {
+      display: flex;
+      gap: 5px;
+      align-items: center;
+      flex-wrap: nowrap;
+    }
+
+    .tab-btn {
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      padding: 7px 11px;
+      border-radius: 8px;
+      font-size: 0.79rem;
+      font-weight: 600;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
       gap: 6px;
+      transition: 0.15s;
+      white-space: nowrap;
     }
-    .tab-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+    .tab-btn:hover { background: var(--bg-base); color: var(--text-main); }
+    .tab-btn.active { background: var(--accent); color: #ffffff; }
+
     .tab-count {
-      background: rgba(0,0,0,0.08);
-      padding: 1px 7px;
+      background: rgba(15, 23, 42, 0.08);
+      padding: 2px 6px;
       border-radius: 999px;
-      font-size: 0.74rem;
-    }
-    .tab-btn.active .tab-count { background: rgba(255,255,255,0.22); }
-
-    .export-group { display: flex; gap: 8px; flex-wrap: wrap; }
-    .btn-export {
-      border: 1px solid var(--border);
-      background: #f9fafb;
-      color: var(--text-main);
-      padding: 7px 12px;
-      border-radius: 8px;
-      font-size: 0.8rem;
+      font-size: 0.7rem;
       font-weight: 700;
-      cursor: pointer;
     }
-    .btn-export:hover { background: #eef2ff; border-color: #c7d2fe; color: var(--accent); }
+    .tab-btn.active .tab-count { background: rgba(255, 255, 255, 0.22); color: #fff; }
 
-    .filters-row {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-      gap: 10px;
+    .tab-quick-search {
+      display: inline-flex;
       align-items: center;
-    }
-
-    .input-wrap { position: relative; display: flex; align-items: center; }
-    .input-control, .select-control {
-      width: 100%;
-      border: 1px solid var(--border);
+      gap: 6px;
+      background: var(--bg-subtle);
+      border: 1.5px solid var(--border-strong);
       border-radius: 8px;
-      padding: 8px 10px;
-      font-size: 0.84rem;
-      background: #fff;
-      color: var(--text-main);
+      padding: 5px 9px;
+      margin-left: 2px;
+      transition: 0.15s;
+      flex-shrink: 0;
     }
-    .btn-clear-inline {
-      position: absolute;
-      right: 8px;
+    .tab-quick-search:focus-within {
+      border-color: var(--accent);
+      background: #ffffff;
+      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12);
+    }
+    .tab-quick-search input {
       border: none;
       background: transparent;
-      color: var(--text-muted);
-      cursor: pointer;
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--text-main);
+      width: 165px;
+      outline: none;
+    }
+    .tab-quick-clear {
+      border: none;
+      background: #e2e8f0;
+      color: #475569;
+      border-radius: 4px;
+      padding: 1px 5px;
+      font-size: 0.68rem;
       font-weight: 700;
+      cursor: pointer;
       display: none;
     }
 
-    .counter-bar {
+    .tab-date-filter {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      background: var(--bg-subtle);
+      border: 1.5px solid var(--border-strong);
+      border-radius: 8px;
+      padding: 4px 8px;
+      flex-shrink: 0;
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: var(--text-muted);
+    }
+    .tab-date-filter select {
+      border: none;
+      background: transparent;
+      font-size: 0.77rem;
+      font-weight: 700;
+      color: var(--text-main);
+      outline: none;
+      cursor: pointer;
+    }
+
+    .export-group {
+      display: flex;
+      gap: 6px;
+      flex-wrap: nowrap;
+      align-items: center;
+      flex-shrink: 0;
+    }
+
+    .btn-export {
+      border: 1px solid transparent;
+      padding: 7px 10px;
+      border-radius: 8px;
+      font-size: 0.76rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: 0.15s;
+      white-space: nowrap;
+    }
+
+    .btn-export-all { background: var(--info-bg); color: #075985; border-color: var(--info-border); }
+    .btn-export-all:hover { background: #e0f2fe; }
+
+    .btn-export-pending { background: var(--warning-bg); color: #92400e; border-color: var(--warning-border); }
+    .btn-export-pending:hover { background: #fef3c7; }
+
+    .btn-export-done { background: var(--success-bg); color: #065f46; border-color: var(--success-border); }
+    .btn-export-done:hover { background: #d1fae5; }
+
+    .order-timeline-card {
+      background: var(--bg-card);
+      border: 1.5px solid #bfdbfe;
+      border-radius: 14px;
+      padding: 14px 18px;
+      margin-bottom: 14px;
+      box-shadow: var(--shadow-sm);
+      display: none;
+    }
+    .order-timeline-card.visible { display: block; }
+    .timeline-header {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 10px;
       flex-wrap: wrap;
-      font-size: 0.82rem;
-      color: var(--text-muted);
+      gap: 8px;
       margin-bottom: 10px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
     }
-    .periodo-pill {
-      background: var(--accent-soft);
+    .timeline-title {
+      font-size: 0.86rem;
+      font-weight: 800;
       color: var(--accent);
-      padding: 3px 9px;
-      border-radius: 999px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .timeline-stats {
+      font-size: 0.78rem;
       font-weight: 700;
+      color: var(--text-main);
+      background: var(--accent-soft);
+      padding: 4px 10px;
+      border-radius: 8px;
+    }
+    .timeline-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .timeline-chip {
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      padding: 7px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 130px;
+      border-left: 3.5px solid var(--accent);
+    }
+    .timeline-chip-date {
+      font-size: 0.74rem;
+      font-weight: 800;
+      color: var(--text-main);
+    }
+    .timeline-chip-qty {
+      font-size: 0.8rem;
+      font-weight: 700;
+      color: var(--accent);
     }
 
-    .table-card {
-      background: var(--card);
+    .table-wrap {
+      background: var(--bg-card);
       border: 1px solid var(--border);
       border-radius: 14px;
-      overflow: hidden;
+      overflow-x: auto;
+      box-shadow: var(--shadow-sm);
     }
-    .table-wrap { overflow-x: auto; }
-    table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
-    th {
-      background: #f8fafc;
-      color: #374151;
-      font-weight: 700;
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.8rem;
       text-align: left;
-      padding: 10px 12px;
+    }
+
+    th {
+      background: var(--bg-subtle);
+      color: var(--text-muted);
+      font-weight: 700;
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      padding: 11px 9px;
       border-bottom: 1px solid var(--border);
       white-space: nowrap;
     }
-    td { padding: 10px 12px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; }
-    tr:hover td { background: #fafbff; }
 
-    .mono { font-variant-numeric: tabular-nums; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    td {
+      padding: 9px 9px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+    }
+
+    tr:last-child td { border-bottom: none; }
+    tr:hover td { background: #f8fafc; }
+
+    .mono { font-variant-numeric: tabular-nums; font-weight: 600; }
+
     .pill {
       display: inline-flex;
       align-items: center;
+      gap: 4px;
       padding: 3px 8px;
       border-radius: 999px;
-      font-size: 0.72rem;
+      font-size: 0.71rem;
       font-weight: 700;
       white-space: nowrap;
     }
-    .pill-concluida { background: #dcfce7; color: #166534; }
-    .pill-pendencia { background: #fee2e2; color: #991b1b; }
-    .pill-andamento { background: #dbeafe; color: #1e40af; }
-    .pill-neutro { background: #f3f4f6; color: #4b5563; }
-    .pill-semi { background: #fef3c7; color: #92400e; }
-    .pill-acab { background: #e0e7ff; color: #3730a3; }
-    .pill-tipo { background: #f1f5f9; color: #334155; }
-    .date-badge { background: #f3f4f6; padding: 2px 6px; border-radius: 6px; font-size: 0.75rem; font-weight: 600; }
 
-    .progress-bar { width: 80px; height: 6px; background: #e5e7eb; border-radius: 999px; overflow: hidden; margin-top: 4px; }
+    .pill-semi { background: var(--purple-bg); color: var(--purple); border: 1px solid var(--purple-border); }
+    .pill-acab { background: var(--accent-soft); color: var(--accent); border: 1px solid #bfdbfe; }
+    .pill-tipo { background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; }
+    .pill-concluida { background: var(--success-bg); color: var(--success); border: 1px solid var(--success-border); }
+    .pill-pendencia { background: var(--danger-bg); color: var(--danger); border: 1px solid var(--danger-border); }
+    .pill-andamento { background: var(--info-bg); color: var(--info); border: 1px solid var(--info-border); }
+    .pill-neutro { background: var(--bg-subtle); color: var(--text-muted); border: 1px solid var(--border-strong); }
+
+    .date-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 8px;
+      border-radius: 7px;
+      font-size: 0.76rem;
+      font-weight: 700;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-strong);
+      color: var(--text-main);
+      white-space: nowrap;
+    }
+
+    .progress-bar {
+      width: 72px;
+      height: 6px;
+      background: #e2e8f0;
+      border-radius: 999px;
+      overflow: hidden;
+      margin-top: 4px;
+    }
     .progress-fill { height: 100%; border-radius: 999px; }
 
-    .empty-state { text-align: center; padding: 36px 16px; color: var(--text-muted); }
+    .empty-state {
+      text-align: center;
+      padding: 54px 20px;
+      color: var(--text-muted);
+    }
   </style>
 </head>
 <body>
-  <div class="container">
-    <div class="header-card">
-      <div>
-        <div class="header-title">
-          Controle de Produção — Escolha
-          <span class="badge-tag">Programação Fornos</span>
-        </div>
-        <div class="header-sub">Acompanhamento da Programação de Fornos &amp; Área Fria (Acabado &amp; Semi-Acabado)</div>
+
+  <header class="topbar">
+    <div class="brand">
+      <h1>Controle de Produção — Escolha <span class="badge-area">PROGRAMAÇÃO FORNOS</span></h1>
+      <p>Acompanhamento da Programação de Fornos & Área Fria (Acabado & Semi-Acabado)</p>
+    </div>
+    <div class="controls-top">
+      <div class="cloud-badge" id="cloudBadge">☁️ Verificando nuvem...</div>
+    </div>
+  </header>
+
+  <section class="upload-grid">
+    <div class="upload-card" id="cardPlano" onclick="abrirSeletor('inputPlano')">
+      <div class="upload-info">
+        <h3>1. Programação de Fornos (Guia "Programação fornos")</h3>
+        <p id="planoFileName">Clique ou arraste a planilha de distribuição (.xlsx)</p>
+        <div class="upload-meta" id="planoCloudMeta">Pronto para importar</div>
       </div>
-      <div id="cloudBadge" class="cloud-badge offline">⚠️ Modo Local</div>
+      <span class="upload-status" id="planoStatus">Selecionar</span>
+      <input type="file" id="inputPlano" class="file-input-invisible" accept=".xlsx,.xls,.csv" />
     </div>
 
-    <div class="upload-grid">
-      <div id="cardPlano" class="upload-card" onclick="abrirSeletor('inputPlano')">
-        <div class="upload-top">
-          <div class="upload-title">1. Programação de Fornos (Guia "Programação fornos")</div>
-          <span id="planoStatus" class="upload-status">Aguardando</span>
-        </div>
-        <div id="planoFileName" class="upload-file">Clique ou arraste o arquivo de distribuição (.xlsx)</div>
-        <div id="planoCloudMeta" class="upload-cloud">Conectando à nuvem...</div>
-        <input id="inputPlano" type="file" accept=".xlsx,.xls,.csv" style="display:none;" />
+    <div class="upload-card" id="cardSap" onclick="abrirSeletor('inputSap')">
+      <div class="upload-info">
+        <h3>2. Apontamento SAP (COOIS)</h3>
+        <p id="sapFileName">Clique ou arraste a extração COOIS (.xlsx / .csv)</p>
+        <div class="upload-meta" id="sapCloudMeta">Filtra itens da planilha • Coluna B: Ordem • Coluna O: Qtd</div>
       </div>
+      <span class="upload-status" id="sapStatus">Selecionar</span>
+      <input type="file" id="inputSap" class="file-input-invisible" accept=".xlsx,.xls,.csv" />
+    </div>
+  </section>
 
-      <div id="cardSap" class="upload-card" onclick="abrirSeletor('inputSap')">
-        <div class="upload-top">
-          <div class="upload-title">2. Apontamento SAP (COOIS)</div>
-          <span id="sapStatus" class="upload-status">Aguardando</span>
-        </div>
-        <div id="sapFileName" class="upload-file">Clique ou arraste o relatório COOIS (.xlsx)</div>
-        <div id="sapCloudMeta" class="upload-cloud">Aguardando apontamento</div>
-        <input id="inputSap" type="file" accept=".xlsx,.xls,.csv" style="display:none;" />
-      </div>
+  <!-- Cards Principais -->
+  <section class="kpi-grid">
+    <div class="kpi-card kpi-semi">
+      <div class="kpi-label">Total Programado Semi - Acabado PL</div>
+      <div class="kpi-value mono" style="color: var(--purple);" id="kpiSemiPl">0</div>
+      <div class="kpi-sub" id="kpiSemiPlSub">0 itens Semi-Acabado</div>
     </div>
 
-    <div class="kpi-grid">
-      <div class="kpi-card" style="border-top-color:#7c3aed;">
-        <div class="kpi-label">Total Programado Semi - Acabado PL</div>
-        <div id="kpiSemiPl" class="kpi-value" style="color:#7c3aed;">0 pl</div>
-        <div id="kpiSemiPlSub" class="kpi-sub">0 itens Semi-Acabado</div>
-      </div>
-      <div class="kpi-card" style="border-top-color:#2563eb;">
-        <div class="kpi-label">Total Programado - Acabado = CX</div>
-        <div id="kpiAcabCx" class="kpi-value" style="color:#2563eb;">0 cx</div>
-        <div id="kpiAcabCxSub" class="kpi-sub">0 itens Acabado</div>
-      </div>
-      <div class="kpi-card" style="border-top-color:#6d28d9;">
-        <div class="kpi-label">Total Programado Semi - Acabado DZ</div>
-        <div id="kpiSemiDz" class="kpi-value" style="color:#6d28d9;">0 dz</div>
-        <div class="kpi-sub">Total programado dzs (SEMI)</div>
-      </div>
-      <div class="kpi-card" style="border-top-color:#1d4ed8;">
-        <div class="kpi-label">Total Programado - Acabado = DZ</div>
-        <div id="kpiAcabDz" class="kpi-value" style="color:#1d4ed8;">0 dz</div>
-        <div class="kpi-sub">Total programado dzs (ACAB)</div>
-      </div>
-      <div class="kpi-card" style="border-top-color:#059669;">
-        <div class="kpi-label">Realizado Semi - Acabado DZ</div>
-        <div id="kpiRealSemiDz" class="kpi-value" style="color:#059669;">0 dz</div>
-        <div class="kpi-sub">Confirmado SAP (SEMI)</div>
-      </div>
-      <div class="kpi-card" style="border-top-color:#047857;">
-        <div class="kpi-label">Realizado - Acabado = DZ</div>
-        <div id="kpiRealAcabDz" class="kpi-value" style="color:#047857;">0 dz</div>
-        <div class="kpi-sub">Confirmado SAP (ACAB)</div>
-      </div>
-      <div class="kpi-card" style="border-top-color:#d97706;">
-        <div class="kpi-label">DZ Fora do Programado</div>
-        <div id="kpiForaProgDz" class="kpi-value" style="color:#d97706;">0 dz</div>
-        <div id="kpiForaProgDzSub" class="kpi-sub">0 itens fora do programado</div>
-      </div>
+    <div class="kpi-card kpi-acab">
+      <div class="kpi-label">Total Programado - Acabado = CX</div>
+      <div class="kpi-value mono" style="color: var(--accent);" id="kpiAcabCx">0</div>
+      <div class="kpi-sub" id="kpiAcabCxSub">0 itens Acabado</div>
     </div>
 
-    <div id="orderTimelineCard" class="timeline-card">
-      <div class="timeline-header">
-        <div id="timelineTitle" class="timeline-title"></div>
-        <div id="timelineStats" class="timeline-stats"></div>
-      </div>
-      <div id="timelineChips" class="timeline-chips"></div>
+    <div class="kpi-card kpi-semi">
+      <div class="kpi-label">Total Programado Semi - Acabado DZ</div>
+      <div class="kpi-value mono" style="color: var(--purple);" id="kpiSemiDz">0</div>
+      <div class="kpi-sub">Total programado dzs (SEMI)</div>
     </div>
 
-    <div class="controls-card">
-      <div class="tabs-row">
-        <div class="tabs">
-          <button class="tab-btn active" data-tab="todas">Todas <span id="cntTodas" class="tab-count">0</span></button>
-          <button class="tab-btn" data-tab="acab">Acabado <span id="cntAcab" class="tab-count">0</span></button>
-          <button class="tab-btn" data-tab="semi">Semi-Acabado <span id="cntSemi" class="tab-count">0</span></button>
-          <button class="tab-btn" data-tab="fora_prog">Fora do Programado <span id="cntForaProg" class="tab-count">0</span></button>
-        </div>
-        <div class="export-group">
-          <button class="btn-export" onclick="exportarExcel('todas')">Exportar Todas</button>
-          <button class="btn-export" onclick="exportarExcel('acab')">Exportar ACAB</button>
-          <button class="btn-export" onclick="exportarExcel('semi')">Exportar SEMI</button>
-        </div>
+    <div class="kpi-card kpi-acab">
+      <div class="kpi-label">Total Programado - Acabado = DZ</div>
+      <div class="kpi-value mono" style="color: var(--accent);" id="kpiAcabDz">0</div>
+      <div class="kpi-sub">Total programado dzs (ACAB)</div>
+    </div>
+
+    <div class="kpi-card kpi-real">
+      <div class="kpi-label">Realizado Semi - Acabado DZ</div>
+      <div class="kpi-value mono" style="color: var(--success);" id="kpiRealSemiDz">0</div>
+      <div class="kpi-sub" id="kpiRealSemiSub">Confirmado SAP (SEMI)</div>
+    </div>
+
+    <div class="kpi-card kpi-real">
+      <div class="kpi-label">Realizado - Acabado = DZ</div>
+      <div class="kpi-value mono" style="color: var(--success);" id="kpiRealAcabDz">0</div>
+      <div class="kpi-sub" id="kpiRealAcabSub">Confirmado SAP (ACAB)</div>
+    </div>
+
+    <div class="kpi-card kpi-fora">
+      <div class="kpi-label">DZ Fora do Programado</div>
+      <div class="kpi-value mono" style="color: var(--warning);" id="kpiForaProgDz">0</div>
+      <div class="kpi-sub" id="kpiForaProgDzSub">0 itens fora do programado</div>
+    </div>
+  </section>
+
+  <section class="search-panel">
+    <div class="search-box">
+      <span style="font-size: 1rem;">🔍</span>
+      <input type="text" id="searchInput" placeholder="Pesquisar por Máquina, Artigo, Ordem, SKU ou Descrição... (separe por vírgula)" />
+      <button class="btn-clear-search" id="btnClearSearch" onclick="limparBusca()">Limpar ✕</button>
+    </div>
+    <div class="search-actions">
+      <span class="search-counter" id="searchCounter"></span>
+      <select id="filterStatus" onchange="renderTable()">
+        <option value="TODOS">Status: Todos</option>
+        <option value="Ordem Concluída">Ordem Concluída</option>
+        <option value="Ordem Encerrada c/ Pendência">Ordem Encerrada c/ Pendência</option>
+        <option value="Em Andamento">Em Andamento</option>
+        <option value="Sem Programação">Sem Programação</option>
+      </select>
+      <select id="filterClass" onchange="renderTable()">
+        <option value="TODOS">Classe: Todas (ACAB + SEMI)</option>
+        <option value="ACAB">Apenas ACAB (Acabado)</option>
+        <option value="SEMI">Apenas SEMI (Semi-Acabado)</option>
+      </select>
+      <select id="filterTipo" onchange="renderTable()">
+        <option value="TODOS">Tipo: Todos</option>
+        <option value="PL">PL</option>
+        <option value="AV">AV</option>
+        <option value="JG">JG</option>
+        <option value="TP">TP</option>
+      </select>
+    </div>
+  </section>
+
+  <!-- Barra única: Abas + Busca Rápida + Filtro Data + Exportar na mesma linha -->
+  <section class="toolbar">
+    <div class="tabs-left" id="tabContainer">
+      <button class="tab-btn active" data-tab="todas">Todas <span class="tab-count" id="cntTodas">0</span></button>
+      <button class="tab-btn" data-tab="acab">🔵 Acabado (ACAB) <span class="tab-count" id="cntAcab">0</span></button>
+      <button class="tab-btn" data-tab="semi">🟣 Semi-Acabado (SEMI) <span class="tab-count" id="cntSemi">0</span></button>
+      <button class="tab-btn" data-tab="fora_prog">⚠️ Fora do Programado <span class="tab-count" id="cntForaProg">0</span></button>
+
+      <div class="tab-quick-search" title="Digite um Artigo (ex: 9215), Máquina ou SKU para somar o período">
+        <span style="font-size: 0.78rem;">🔎</span>
+        <input type="text" id="quickOrderInput" placeholder="Buscar Artigo / Máq / SKU..." />
+        <button type="button" class="tab-quick-clear" id="btnClearQuickOrder" onclick="limparBuscaRapida()">✕</button>
       </div>
 
-      <div class="filters-row">
-        <div class="input-wrap">
-          <input id="searchInput" type="text" class="input-control" placeholder="Buscar SKU, descrição, máquina, ordem..." />
-          <button id="btnClearSearch" type="button" class="btn-clear-inline" onclick="limparBusca()">✕</button>
-        </div>
-        <div class="input-wrap">
-          <input id="quickOrderInput" type="text" class="input-control" placeholder="Filtro rápido por Ordem..." />
-          <button id="btnClearQuickOrder" type="button" class="btn-clear-inline" onclick="limparBuscaRapida()">✕</button>
-        </div>
-        <select id="filterStatus" class="select-control" onchange="renderTable()">
-          <option value="TODOS">Status: Todos</option>
-          <option value="Ordem Concluída">Ordem Concluída</option>
-          <option value="Ordem Encerrada c/ Pendência">Ordem Encerrada c/ Pendência</option>
-          <option value="Em Andamento">Em Andamento</option>
-          <option value="Sem Programação">Sem Programação</option>
-        </select>
-        <select id="filterClass" class="select-control" onchange="renderTable()">
-          <option value="TODOS">Classe: Todas</option>
-          <option value="ACAB">ACAB</option>
-          <option value="SEMI">SEMI</option>
-        </select>
-        <select id="filterTipo" class="select-control" onchange="renderTable()">
-          <option value="TODOS">Tipo: Todos</option>
-        </select>
-        <select id="filterDataDia" class="select-control" onchange="renderTable()">
+      <div class="tab-date-filter" title="Filtra itens cujo período (Início a Fim) contém a data escolhida">
+        <span>📅</span>
+        <select id="filterDataDia" onchange="renderTable()">
           <option value="TODAS">Data: Todas</option>
         </select>
       </div>
     </div>
 
-    <div class="counter-bar">
-      <div id="searchCounter"></div>
+    <div class="export-group">
+      <button class="btn-export btn-export-all" onclick="exportarExcel('todas')">⬇ Exportar Todas</button>
+      <button class="btn-export btn-export-pending" onclick="exportarExcel('acab')">⬇ Exportar Acabados</button>
+      <button class="btn-export btn-export-done" onclick="exportarExcel('semi')">⬇ Exportar Semi-Acabados</button>
     </div>
+  </section>
 
-    <div class="table-card">
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Status</th>
-              <th>MÁQ</th>
-              <th>ART.</th>
-              <th>Início</th>
-              <th>Fim</th>
-              <th>Ordem</th>
-              <th>SKU / Descrição</th>
-              <th>Classe</th>
-              <th>Tipo</th>
-              <th>Prog. Período (DZ)</th>
-              <th>Total Ordem</th>
-              <th>Real. SAP</th>
-              <th>Pendente</th>
-              <th>% Ordem</th>
-            </tr>
-          </thead>
-          <tbody id="tableBody">
-            <tr><td colspan="14" class="empty-state">Importe a planilha ou aguarde a sincronização com o Firestore (`pcp-escolha`).</td></tr>
-          </tbody>
-        </table>
-      </div>
+  <!-- Cartão Resumido: mostra os dias programados e a soma do período -->
+  <section class="order-timeline-card" id="orderTimelineCard">
+    <div class="timeline-header">
+      <div class="timeline-title" id="timelineTitle">📅 Programação por Período (DZ)</div>
+      <div class="timeline-stats" id="timelineStats"></div>
     </div>
-  </div>
+    <div class="timeline-chips" id="timelineChips"></div>
+  </section>
 
-  <script src="firebase-sync.js"></script>
+  <section class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Status</th>
+          <th>MAQ</th>
+          <th>ART</th>
+          <th>Início Data</th>
+          <th>Fim Data</th>
+          <th>Ordem</th>
+          <th>SKU + Descrição</th>
+          <th>Classe</th>
+          <th>Tipo</th>
+          <th>Prog. Período (DZ)</th>
+          <th>Total Ordem (CX/PL)</th>
+          <th>Real. SAP</th>
+          <th>Pendente</th>
+          <th>% Ordem</th>
+        </tr>
+      </thead>
+      <tbody id="tableBody">
+        <tr>
+          <td colspan="14" class="empty-state">
+            Importe a planilha de <strong>Distribuição (Guia "Programação fornos")</strong> e o <strong>Relatório SAP (COOIS)</strong> acima para iniciar o cruzamento.
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
   <script src="app.js"></script>
 </body>
 </html>
