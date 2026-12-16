@@ -1,15 +1,3 @@
-const firebaseConfig = {
-  apiKey: "AIzaSyD8xIc7gLsG_u2E4GjZ1a9lA2_zUsvbs04",
-  authDomain: "pcp-mtg-fab.firebaseapp.com",
-  projectId: "pcp-mtg-fab",
-  storageBucket: "pcp-mtg-fab.firebasestorage.app",
-  messagingSenderId: "749171419070",
-  appId: "1:749171419070:web:a0c92919c443f5c1f1fbef"
-};
-
-const COLLECTION_NAME = "pcp-escolha";
-let db = null;
-
 let rawRows = [];
 let sapByOrder = new Map();
 let sapByMaterial = new Map();
@@ -18,9 +6,6 @@ let currentTab = 'todas';
 let lastUploadedSignature = '';
 let lastSapSignature = '';
 let renderDebounceTimer = null;
-let unsubscribePlano = null;
-let unsubscribeSap = null;
-let ultimoSapMeta = null;
 
 function setPlanoStatus(msg, statusTexto = null) {
   const meta = document.getElementById('planoCloudMeta');
@@ -195,7 +180,7 @@ function parseNumber(val) {
     return parseFloat(str.replace(',', '.')) || 0;
   }
   if (/^\d{1,3}(\.\d{3})+$/.test(str)) {
-    return parseFloat(str.replace(/\./g, "")) || 0;
+    return parseFloat(str.replace(/\./g, '')) || 0;
   }
   return parseFloat(str.replace(/[^\d.-]/g, '')) || 0;
 }
@@ -217,10 +202,6 @@ function escapeHtml(str) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
-}
-
-function getNowBR() {
-  return new Date().toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
 }
 
 function calcPendente(totalOrdem, realSap) {
@@ -440,7 +421,9 @@ function processarArquivoPlano(file) {
         if (assinatura !== lastUploadedSignature) {
           lastUploadedSignature = assinatura;
           setPlanoStatus(`Carregado (${rawRows.length} itens).`, 'Carregado ✓');
-          savePlanoToCloud(file.name, sheetName, rawRows);
+          if (window.FirebaseSync) {
+            window.FirebaseSync.salvarPlanoNoFirestore(file.name, sheetName, rawRows);
+          }
         } else {
           setPlanoStatus(`Carregado (${rawRows.length} itens).`, 'Carregado ✓');
         }
@@ -541,7 +524,9 @@ function processarArquivoSap(file) {
         if (assinatura !== lastSapSignature) {
           lastSapSignature = assinatura;
           setSapStatus(`COOIS filtrado (${entriesArr.length} itens da planilha).`, 'Carregado ✓');
-          saveSapToCloud(file.name, entriesArr);
+          if (window.FirebaseSync) {
+            window.FirebaseSync.salvarSapNoFirestore(file.name, entriesArr);
+          }
         } else {
           setSapStatus(`COOIS filtrado (${entriesArr.length} itens da planilha).`, 'Carregado ✓');
         }
@@ -587,223 +572,6 @@ function recalcularCruzamentoSap() {
     r.foraDoProgramado = r.classe === 'SEMI' && ((progZero && realSap > 0) || saiuAcima);
     r.status = calcularStatusLinha(r);
   });
-}
-
-async function savePlanoToCloud(fileName, sheetName, rows) {
-  if (!db) return;
-  const badge = document.getElementById('cloudBadge');
-  const meta = document.getElementById('planoCloudMeta');
-  badge.className = "cloud-badge syncing";
-  badge.textContent = "🔄 Salvando na nuvem...";
-
-  try {
-    const CHUNK_SIZE = 500;
-    const totalChunks = Math.ceil(rows.length / CHUNK_SIZE) || 1;
-    const nowStr = getNowBR();
-
-    for (let c = 0; c < totalChunks; c++) {
-      const slice = rows.slice(c * CHUNK_SIZE, (c + 1) * CHUNK_SIZE);
-      await db.collection(COLLECTION_NAME).doc(`plano_chunk_${c}`).set({ rows: slice });
-    }
-
-    await db.collection(COLLECTION_NAME).doc("plano_meta").set({
-      fileName,
-      sheetName,
-      updatedAt: nowStr,
-      totalRows: rows.length,
-      totalChunks
-    });
-
-    badge.className = "cloud-badge online";
-    badge.textContent = "☁️ Nuvem Sincronizada";
-    if (meta) meta.textContent = `☁️ Salvo na nuvem em ${nowStr}`;
-  } catch (err) {
-    console.warn("Aviso Firestore plano:", err);
-    badge.className = "cloud-badge offline";
-    badge.textContent = "⚠️ Modo Local (sem permissão nuvem)";
-    if (meta) meta.textContent = `Carregado localmente (${rows.length} itens)`;
-  }
-}
-
-async function saveSapToCloud(fileName, entriesArr) {
-  if (!db) return;
-  const badge = document.getElementById('cloudBadge');
-  const meta = document.getElementById('sapCloudMeta');
-  badge.className = "cloud-badge syncing";
-  badge.textContent = "🔄 Salvando COOIS...";
-
-  try {
-    const CHUNK_SIZE = 500;
-    const totalChunks = Math.ceil(entriesArr.length / CHUNK_SIZE) || 1;
-    const nowStr = getNowBR();
-
-    for (let c = 0; c < totalChunks; c++) {
-      const slice = entriesArr.slice(c * CHUNK_SIZE, (c + 1) * CHUNK_SIZE);
-      await db.collection(COLLECTION_NAME).doc(`sap_chunk_${c}`).set({ entries: slice });
-    }
-
-    await db.collection(COLLECTION_NAME).doc("sap_meta").set({
-      fileName,
-      updatedAt: nowStr,
-      totalEntries: entriesArr.length,
-      totalChunks
-    });
-
-    badge.className = "cloud-badge online";
-    badge.textContent = "☁️ Nuvem Sincronizada";
-    if (meta) meta.textContent = `☁️ COOIS salvo na nuvem em ${nowStr}`;
-  } catch (err) {
-    console.warn("Aviso Firestore COOIS:", err);
-    badge.className = "cloud-badge offline";
-    badge.textContent = "⚠️ Modo Local (sem permissão nuvem)";
-    if (meta) meta.textContent = `Carregado localmente (${entriesArr.length} registros)`;
-  }
-}
-
-async function carregarChunksPlanoDaNuvem(meta) {
-  let allRows = [];
-  for (let c = 0; c < (meta.totalChunks || 1); c++) {
-    const chunkSnap = await db.collection(COLLECTION_NAME).doc(`plano_chunk_${c}`).get();
-    if (chunkSnap.exists) {
-      allRows = allRows.concat(chunkSnap.data().rows || []);
-    }
-  }
-
-  if (allRows.length > 0) {
-    const dateSet = new Set();
-    rawRows = allRows.map(r => {
-      const dailyMap = r.dailyMap || {};
-      Object.keys(dailyMap).forEach(d => dateSet.add(d));
-      if (r.inicioIso && r.inicioIso !== 'SEM_DATA') dateSet.add(r.inicioIso);
-      if (r.fimIso && r.fimIso !== 'SEM_DATA') dateSet.add(r.fimIso);
-      const rowObj = { ...r, dailyMap };
-      rowObj.periodoInfo = computeRowPeriodoInfo(rowObj);
-      rowObj.status = calcularStatusLinha(rowObj);
-      return rowObj;
-    });
-    availableDates = Array.from(dateSet).sort();
-
-    document.getElementById('cardPlano').classList.add('loaded');
-    document.getElementById('planoFileName').textContent =
-      `${meta.fileName || 'Programação'} • Guia "${meta.sheetName || 'Programação fornos'}" (${rawRows.length} itens)`;
-    document.getElementById('planoCloudMeta').textContent =
-      `☁️ Sincronizado via nuvem/Power Automate (${meta.updatedAt || 'agora'})`;
-    document.getElementById('planoStatus').textContent = 'Na Nuvem ✓';
-  }
-}
-
-async function carregarChunksSapDaNuvem(sapMeta) {
-  const planSkus = new Set((rawRows || []).map(r => String(r.sku || '').trim()).filter(Boolean));
-  const hasPlanLoaded = rawRows && rawRows.length > 0;
-
-  const loadedByOrder = new Map();
-  const loadedByMat = new Map();
-  let totalEntries = 0;
-
-  for (let c = 0; c < (sapMeta.totalChunks || 1); c++) {
-    const chunkSnap = await db.collection(COLLECTION_NAME).doc(`sap_chunk_${c}`).get();
-    if (chunkSnap.exists) {
-      const arr = chunkSnap.data().entries || [];
-      arr.forEach(item => {
-        if (!item) return;
-        const normItem = {
-          ordem: String(item.ordem || '').trim(),
-          material: String(item.material || '').trim(),
-          descricao: String(item.descricao || '').trim(),
-          qtdBoa: parseNumber(item.qtdBoa),
-          um: String(item.um || '').trim().toUpperCase()
-        };
-        if (hasPlanLoaded && normItem.material && !planSkus.has(normItem.material)) return;
-        totalEntries++;
-        if (normItem.ordem) {
-          if (!loadedByOrder.has(normItem.ordem)) loadedByOrder.set(normItem.ordem, []);
-          loadedByOrder.get(normItem.ordem).push(normItem);
-        }
-        if (normItem.material) {
-          if (!loadedByMat.has(normItem.material)) loadedByMat.set(normItem.material, []);
-          loadedByMat.get(normItem.material).push(normItem);
-        }
-      });
-    }
-  }
-
-  sapByOrder = loadedByOrder;
-  sapByMaterial = loadedByMat;
-  document.getElementById('cardSap').classList.add('loaded');
-  document.getElementById('sapFileName').textContent =
-    `${sapMeta.fileName || 'COOIS'} (${totalEntries} itens no plano)`;
-  document.getElementById('sapCloudMeta').textContent =
-    `☁️ Sincronizado via nuvem/Power Automate (${sapMeta.updatedAt || 'agora'})`;
-  document.getElementById('sapStatus').textContent = 'Na Nuvem ✓';
-}
-
-async function initCloudSync() {
-  const badge = document.getElementById('cloudBadge');
-  if (typeof firebase === 'undefined') {
-    badge.className = "cloud-badge offline";
-    badge.textContent = "⚠️ Modo Local";
-    return;
-  }
-
-  try {
-    if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
-    db = firebase.firestore();
-
-    badge.className = "cloud-badge online";
-    badge.textContent = "☁️ Nuvem Conectada";
-
-    if (unsubscribePlano) unsubscribePlano();
-    if (unsubscribeSap) unsubscribeSap();
-
-    unsubscribePlano = db.collection(COLLECTION_NAME).doc("plano_meta")
-      .onSnapshot(async (metaSnap) => {
-        badge.className = "cloud-badge syncing";
-        badge.textContent = "🔄 Sincronizando plano...";
-        if (metaSnap.exists) {
-          await carregarChunksPlanoDaNuvem(metaSnap.data());
-          if (ultimoSapMeta) {
-            await carregarChunksSapDaNuvem(ultimoSapMeta);
-          }
-          if (rawRows.length > 0) {
-            recalcularCruzamentoSap();
-            popularFiltrosDinamicos();
-            updateKpisAndCounts();
-            renderTable();
-          }
-        } else {
-          document.getElementById('planoCloudMeta').textContent = "Conectado em pcp-escolha • Aguardando dados";
-        }
-        badge.className = "cloud-badge online";
-        badge.textContent = "☁️ Nuvem Sincronizada";
-      }, (err) => {
-        console.warn("Firebase em modo local:", err);
-        badge.className = "cloud-badge offline";
-        badge.textContent = "⚠️ Modo Local";
-      });
-
-    unsubscribeSap = db.collection(COLLECTION_NAME).doc("sap_meta")
-      .onSnapshot(async (sapMetaSnap) => {
-        if (!sapMetaSnap.exists) return;
-        ultimoSapMeta = sapMetaSnap.data();
-        badge.className = "cloud-badge syncing";
-        badge.textContent = "🔄 Sincronizando COOIS...";
-        await carregarChunksSapDaNuvem(ultimoSapMeta);
-        if (rawRows.length > 0) {
-          recalcularCruzamentoSap();
-          updateKpisAndCounts();
-          renderTable();
-        }
-        badge.className = "cloud-badge online";
-        badge.textContent = "☁️ Nuvem Sincronizada";
-      }, (err) => {
-        console.warn("Erro listener COOIS:", err);
-      });
-
-  } catch (err) {
-    console.warn("Firebase em modo local:", err);
-    badge.className = "cloud-badge offline";
-    badge.textContent = "⚠️ Modo Local";
-  }
 }
 
 function computeRowPeriodoInfo(row) {
@@ -1109,4 +877,51 @@ function exportarExcel(tipo) {
   XLSX.writeFile(wb, `Controle_Producao_Escolha_${nomeAba}_${dataArquivo}.xlsx`);
 }
 
-initCloudSync();
+if (window.FirebaseSync) {
+  window.FirebaseSync.iniciarEscutaFirestore({
+    onPlanoAtualizado: async (meta, allRows) => {
+      if (allRows.length > 0) {
+        const dateSet = new Set();
+        rawRows = allRows.map(r => {
+          const dailyMap = r.dailyMap || {};
+          Object.keys(dailyMap).forEach(d => dateSet.add(d));
+          if (r.inicioIso && r.inicioIso !== 'SEM_DATA') dateSet.add(r.inicioIso);
+          if (r.fimIso && r.fimIso !== 'SEM_DATA') dateSet.add(r.fimIso);
+          const rowObj = { ...r, dailyMap };
+          rowObj.periodoInfo = computeRowPeriodoInfo(rowObj);
+          rowObj.status = calcularStatusLinha(rowObj);
+          return rowObj;
+        });
+        availableDates = Array.from(dateSet).sort();
+
+        document.getElementById('cardPlano').classList.add('loaded');
+        document.getElementById('planoFileName').textContent =
+          `${meta.fileName || 'Programação'} • Guia "${meta.sheetName || 'Programação fornos'}" (${rawRows.length} itens)`;
+        document.getElementById('planoCloudMeta').textContent =
+          `☁️ Sincronizado via nuvem/Power Automate (${meta.updatedAt || 'agora'})`;
+        document.getElementById('planoStatus').textContent = 'Na Nuvem ✓';
+
+        recalcularCruzamentoSap();
+        popularFiltrosDinamicos();
+        updateKpisAndCounts();
+        renderTable();
+      }
+    },
+    onSapAtualizado: async (sapMeta, { byOrder, byMaterial, totalEntries }) => {
+      sapByOrder = byOrder;
+      sapByMaterial = byMaterial;
+      document.getElementById('cardSap').classList.add('loaded');
+      document.getElementById('sapFileName').textContent =
+        `${sapMeta.fileName || 'COOIS'} (${totalEntries} itens no plano)`;
+      document.getElementById('sapCloudMeta').textContent =
+        `☁️ Sincronizado via nuvem/Power Automate (${sapMeta.updatedAt || 'agora'})`;
+      document.getElementById('sapStatus').textContent = 'Na Nuvem ✓';
+
+      if (rawRows.length > 0) {
+        recalcularCruzamentoSap();
+        updateKpisAndCounts();
+        renderTable();
+      }
+    }
+  });
+}
