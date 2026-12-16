@@ -53,7 +53,7 @@ function setupDragAndDrop(cardId, handlerFn) {
   });
   card.addEventListener('dragleave', (e) => {
     e.preventDefault();
-    e.classList.remove('dragover');
+    card.classList.remove('dragover');
   });
   card.addEventListener('drop', (e) => {
     e.preventDefault();
@@ -251,15 +251,15 @@ function converterSapParaDuzias(qtdSap, umSap, row) {
   const pecasPorPalet = Number(row.pcUm || 0) > 0 ? Number(row.pcUm || 0) : Number(row.pcsCx || 0);
   const pcsCx = Number(row.pcsCx || 0) > 0 ? Number(row.pcsCx || 0) : pecasPorPalet;
 
-  if (um === 'PL') {
-    return pecasPorPalet > 0 ? (q * pecasPorPalet) / 12 : q / 12;
-  }
   if (um === 'PEC' || um === 'PC') {
     return q / 12;
   }
   if (um === 'JG') {
     const fatorJg = Number(row.pcUm || 0) > 0 ? Number(row.pcUm || 0) : pcsCx;
     return fatorJg > 0 ? (q * fatorJg) / 12 : q / 12;
+  }
+  if (um === 'PL') {
+    return pecasPorPalet > 0 ? (q * pecasPorPalet) / 12 : q / 12;
   }
   if (um === 'BOX' || um === 'CX') {
     return pcsCx > 0 ? (q * pcsCx) / 12 : q / 12;
@@ -268,6 +268,9 @@ function converterSapParaDuzias(qtdSap, umSap, row) {
   return pecasPorPalet > 0 ? (q * pecasPorPalet) / 12 : q / 12;
 }
 
+// =========================================================================
+// LEITURA DO PLANO (GUIA "Programação fornos")
+// =========================================================================
 function processarArquivoPlano(file) {
   if (typeof XLSX === 'undefined') {
     alert('Biblioteca SheetJS (XLSX) não carregou. Verifique a conexão ou recarregue com Ctrl+Shift+R.');
@@ -443,6 +446,10 @@ function processarArquivoPlano(file) {
   reader.readAsArrayBuffer(file);
 }
 
+// =========================================================================
+// LEITURA DO RELATÓRIO SAP (COOIS):
+// Coluna B (1) = Ordem | Coluna D (3) = Material | Coluna O (14) = Qtd Boa | Coluna P (15) = UM
+// =========================================================================
 function processarArquivoSap(file) {
   if (typeof XLSX === 'undefined') {
     alert('Biblioteca SheetJS (XLSX) não carregou. Verifique a conexão ou recarregue com Ctrl+Shift+R.');
@@ -472,10 +479,10 @@ function processarArquivoSap(file) {
           return;
         }
 
-        const orderIdx = 1;
-        const matIdx = 3;
-        const qtdIdx = 14;
-        const umIdx = 15;
+        const orderIdx = 1; // Coluna B
+        const matIdx = 3;   // Coluna D
+        const qtdIdx = 14;  // Coluna O
+        const umIdx = 15;   // Coluna P
 
         const newByOrder = new Map();
         const newByMat = new Map();
@@ -552,15 +559,17 @@ function recalcularCruzamentoSap() {
       const lista = sapByOrder.get(r.ordem) || [];
       const div = countByOrder.get(r.ordem) || 1;
       lista.forEach(item => {
-        realSap += item.qtdBoa / div;
-        realSapDz += converterSapParaDuzias(item.qtdBoa, item.um, r);
+        const share = item.qtdBoa / div;
+        realSap += share;
+        realSapDz += converterSapParaDuzias(share, item.um, r);
       });
     } else if (r.sku && sapByMaterial.has(r.sku)) {
       const lista = sapByMaterial.get(r.sku) || [];
       const div = countBySku.get(r.sku) || 1;
       lista.forEach(item => {
-        realSap += item.qtdBoa / div;
-        realSapDz += converterSapParaDuzias(item.qtdBoa, item.um, r);
+        const share = item.qtdBoa / div;
+        realSap += share;
+        realSapDz += converterSapParaDuzias(share, item.um, r);
       });
     }
 
@@ -576,6 +585,9 @@ function recalcularCruzamentoSap() {
   });
 }
 
+// =========================================================================
+// FIREBASE FIRESTORE (NÃO BLOQUEANTE)
+// =========================================================================
 async function savePlanoToCloud(fileName, sheetName, rows) {
   if (!db) return;
   const badge = document.getElementById('cloudBadge');
@@ -820,17 +832,8 @@ function updateKpisAndCounts() {
   const totalSemiDz = semiRows.reduce((acc, r) => acc + r.totalDzs, 0);
   const totalAcabDz = acabRows.reduce((acc, r) => acc + r.totalDzs, 0);
 
-  const skuSemiDzMap = new Map();
-  semiRows.forEach(r => {
-    if (r.sku && !skuSemiDzMap.has(r.sku)) skuSemiDzMap.set(r.sku, r.realSapDz || 0);
-  });
-  const skuAcabDzMap = new Map();
-  acabRows.forEach(r => {
-    if (r.sku && !skuAcabDzMap.has(r.sku)) skuAcabDzMap.set(r.sku, r.realSapDz || 0);
-  });
-
-  const realSemiDz = Array.from(skuSemiDzMap.values()).reduce((acc, v) => acc + v, 0);
-  const realAcabDz = Array.from(skuAcabDzMap.values()).reduce((acc, v) => acc + v, 0);
+  const realSemiDz = semiRows.reduce((acc, r) => acc + (r.realSapDz || 0), 0);
+  const realAcabDz = acabRows.reduce((acc, r) => acc + (r.realSapDz || 0), 0);
 
   document.getElementById('kpiSemiPl').textContent = `${formatQty(totalSemiPl, 0)} pl`;
   document.getElementById('kpiSemiPlSub').textContent = `${semiRows.length} itens Semi-Acabado`;
