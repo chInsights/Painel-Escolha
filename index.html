@@ -171,14 +171,14 @@
 
     .kpi-grid {
       display: grid;
-      grid-template-columns: repeat(6, minmax(0, 1fr));
+      grid-template-columns: repeat(7, minmax(0, 1fr));
       gap: 10px;
       margin-bottom: 18px;
     }
 
-    @media (max-width: 1320px) {
+    @media (max-width: 1440px) {
       .kpi-grid {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-template-columns: repeat(4, minmax(0, 1fr));
       }
     }
 
@@ -201,6 +201,7 @@
     .kpi-card.kpi-semi { border-top-color: var(--purple); }
     .kpi-card.kpi-acab { border-top-color: var(--accent); }
     .kpi-card.kpi-real { border-top-color: var(--success); background: #f8fffc; }
+    .kpi-card.kpi-fora { border-top-color: var(--warning); background: #fffdf7; }
 
     .kpi-label {
       font-size: 0.67rem;
@@ -648,14 +649,14 @@
       <div class="upload-info">
         <h3>2. Apontamento SAP (COOIS)</h3>
         <p id="sapFileName">Clique ou arraste a extração COOIS (.xlsx / .csv)</p>
-        <div class="upload-meta" id="sapCloudMeta">Coluna B: Ordem • Coluna O: Qtd boa confirmada</div>
+        <div class="upload-meta" id="sapCloudMeta">Filtra itens da planilha • Coluna B: Ordem • Coluna O: Qtd</div>
       </div>
       <span class="upload-status" id="sapStatus">Selecionar</span>
       <input type="file" id="inputSap" class="file-input-invisible" accept=".xlsx,.xls,.csv" />
     </div>
   </section>
 
-  <!-- 6 Cards Principais -->
+  <!-- Cards Principais -->
   <section class="kpi-grid">
     <div class="kpi-card kpi-semi">
       <div class="kpi-label">Total Programado Semi - Acabado PL</div>
@@ -691,6 +692,12 @@
       <div class="kpi-label">Realizado - Acabado = DZ</div>
       <div class="kpi-value mono" style="color: var(--success);" id="kpiRealAcabDz">0</div>
       <div class="kpi-sub" id="kpiRealAcabSub">Confirmado SAP (ACAB)</div>
+    </div>
+
+    <div class="kpi-card kpi-fora">
+      <div class="kpi-label">DZ Fora do Programado</div>
+      <div class="kpi-value mono" style="color: var(--warning);" id="kpiForaProgDz">0</div>
+      <div class="kpi-sub" id="kpiForaProgDzSub">0 itens fora do programado</div>
     </div>
   </section>
 

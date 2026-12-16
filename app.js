@@ -242,8 +242,20 @@ function calcularStatusLinha(row) {
   return 'Sem Programação';
 }
 
-// Conversao para duzias: (quantidade * Coluna Q [PCS/CX]) / 12 para PL; q / 12 para PEC/PC
-function converterSapParaDuzias(qtdSap, umSap, row) {
+// Busca o número logo após a sigla "PL" (ex.: "PL 798 PC..." -> 798, "PL 5320 PCS..." -> 5320)
+function extrairNumeroAposPl(texto) {
+  const str = String(texto || '').trim();
+  if (!str) return 0;
+  const match = str.match(/\bPL\s*(\d+)/i);
+  if (match && match[1]) {
+    const num = parseInt(match[1], 10);
+    return isNaN(num) ? 0 : num;
+  }
+  return 0;
+}
+
+// Conversão para dúzias: pega a quantidade de PL/SAP, multiplica pelo número após "PL" e divide por 12
+function converterSapParaDuzias(qtdSap, umSap, row, sapDesc = '') {
   const q = Number(qtdSap || 0);
   if (q <= 0) return 0;
 
@@ -252,8 +264,12 @@ function converterSapParaDuzias(qtdSap, umSap, row) {
     return q / 12;
   }
 
-  const colQ = Number(row.pcsCx || 0);
-  return colQ > 0 ? (q * colQ) / 12 : q / 12;
+  const qtdPecasPl =
+    extrairNumeroAposPl(sapDesc) ||
+    extrairNumeroAposPl(row && row.descricao) ||
+    Number((row && row.pcsCx) || 0);
+
+  return qtdPecasPl > 0 ? (q * qtdPecasPl) / 12 : q / 12;
 }
 
 function processarArquivoPlano(file) {
@@ -356,6 +372,7 @@ function processarArquivoPlano(file) {
           const pcsCx = parseNumber(r[idxPcsCx]);
           const uniBasica = String(r[idxUniBasica] || '').trim().toUpperCase();
           const pcUm = parseNumber(r[idxPcUm]);
+          const pecasPl = extrairNumeroAposPl(descricao);
 
           const totalOrdem = col.totalCxPl >= 0 ? parseNumber(r[col.totalCxPl]) : 0;
           const totalDzs = col.totalDzs >= 0 ? parseNumber(r[col.totalDzs]) : 0;
@@ -384,6 +401,7 @@ function processarArquivoPlano(file) {
             pcsCx,
             uniBasica,
             pcUm,
+            pecasPl,
             totalOrdem,
             totalDzs,
             realSap: 0,
@@ -431,6 +449,7 @@ function processarArquivoPlano(file) {
   reader.readAsArrayBuffer(file);
 }
 
+// Leitura da COOIS filtrando apenas o que existe na planilha (estilo PROCV) e focando PL
 function processarArquivoSap(file) {
   if (typeof XLSX === 'undefined') {
     alert('Biblioteca SheetJS (XLSX) não carregou. Verifique a conexão ou recarregue com Ctrl+Shift+R.');
@@ -460,25 +479,42 @@ function processarArquivoSap(file) {
           return;
         }
 
-        const orderIdx = 1;
-        const matIdx = 3;
-        const qtdIdx = 14;
-        const umIdx = 15;
+        const orderIdx = 1; // Coluna B
+        const matIdx = 3;   // Coluna D
+        const descIdx = 5;  // Coluna F
+        const qtdIdx = 14;  // Coluna O
+        const umIdx = 15;   // Coluna P
+
+        const planOrders = new Set((rawRows || []).map(r => String(r.ordem || '').trim()).filter(Boolean));
+        const planSkus = new Set((rawRows || []).map(r => String(r.sku || '').trim()).filter(Boolean));
+        const hasPlanLoaded = rawRows && rawRows.length > 0;
 
         const newByOrder = new Map();
         const newByMat = new Map();
         const entriesArr = [];
+        let ignoradosForaDoPlano = 0;
 
         for (let i = 1; i < matrix.length; i++) {
           const r = matrix[i];
           const ordem = String(r[orderIdx] || '').trim();
           const material = String(r[matIdx] || '').trim();
+          const descricao = String(r[descIdx] || '').trim();
           const qtdBoa = parseNumber(r[qtdIdx]);
           const um = String(r[umIdx] || '').trim().toUpperCase();
 
           if (!ordem && !material) continue;
 
-          const itemObj = { ordem, material, qtdBoa, um };
+          // PROCV: só considera o que está na planilha de programação
+          if (hasPlanLoaded) {
+            const matchOrder = ordem && planOrders.has(ordem);
+            const matchSku = material && planSkus.has(material);
+            if (!matchOrder && !matchSku) {
+              ignoradosForaDoPlano++;
+              continue;
+            }
+          }
+
+          const itemObj = { ordem, material, descricao, qtdBoa, um };
           entriesArr.push(itemObj);
 
           if (ordem) {
@@ -495,20 +531,20 @@ function processarArquivoSap(file) {
         sapByMaterial = newByMat;
 
         document.getElementById('cardSap').classList.add('loaded');
-        document.getElementById('sapFileName').textContent = `${file.name} (${entriesArr.length} registros COOIS)`;
+        document.getElementById('sapFileName').textContent = `${file.name} (${entriesArr.length} itens no plano • ${ignoradosForaDoPlano} fora)`;
         document.getElementById('sapStatus').textContent = 'Carregado ✓';
 
         recalcularCruzamentoSap();
         updateKpisAndCounts();
         renderTable();
 
-        const assinatura = `${file.name}_${file.size}_${entriesArr.length}`;
+        const assinatura = `${file.name}_${file.size}_${entriesArr.length}_${ignoradosForaDoPlano}`;
         if (assinatura !== lastSapSignature) {
           lastSapSignature = assinatura;
-          setSapStatus(`COOIS carregado (${entriesArr.length} registros).`, 'Carregado ✓');
+          setSapStatus(`COOIS filtrado (${entriesArr.length} itens da planilha).`, 'Carregado ✓');
           saveSapToCloud(file.name, entriesArr);
         } else {
-          setSapStatus(`COOIS carregado (${entriesArr.length} registros).`, 'Carregado ✓');
+          setSapStatus(`COOIS filtrado (${entriesArr.length} itens da planilha).`, 'Carregado ✓');
         }
       } catch (err) {
         console.error(err);
@@ -542,7 +578,7 @@ function recalcularCruzamentoSap() {
       lista.forEach(item => {
         const share = item.qtdBoa / div;
         realSap += share;
-        realSapDz += converterSapParaDuzias(share, item.um, r);
+        realSapDz += converterSapParaDuzias(share, item.um, r, item.descricao);
       });
     } else if (r.sku && sapByMaterial.has(r.sku)) {
       const lista = sapByMaterial.get(r.sku) || [];
@@ -550,7 +586,7 @@ function recalcularCruzamentoSap() {
       lista.forEach(item => {
         const share = item.qtdBoa / div;
         realSap += share;
-        realSapDz += converterSapParaDuzias(share, item.um, r);
+        realSapDz += converterSapParaDuzias(share, item.um, r, item.descricao);
       });
     }
 
@@ -666,6 +702,7 @@ async function initCloudSync() {
             const normItem = {
               ordem: String(item.ordem || '').trim(),
               material: String(item.material || '').trim(),
+              descricao: String(item.descricao || '').trim(),
               qtdBoa: parseNumber(item.qtdBoa),
               um: String(item.um || '').trim().toUpperCase()
             };
@@ -812,6 +849,7 @@ function updateKpisAndCounts() {
 
   const realSemiDz = semiRows.reduce((acc, r) => acc + (r.realSapDz || 0), 0);
   const realAcabDz = acabRows.reduce((acc, r) => acc + (r.realSapDz || 0), 0);
+  const foraProgDz = foraProgRows.reduce((acc, r) => acc + (r.realSapDz || 0), 0);
 
   document.getElementById('kpiSemiPl').textContent = `${formatQty(totalSemiPl, 0)} pl`;
   document.getElementById('kpiSemiPlSub').textContent = `${semiRows.length} itens Semi-Acabado`;
@@ -824,6 +862,9 @@ function updateKpisAndCounts() {
 
   document.getElementById('kpiRealSemiDz').textContent = `${formatQty(realSemiDz, 0)} dz`;
   document.getElementById('kpiRealAcabDz').textContent = `${formatQty(realAcabDz, 0)} dz`;
+
+  document.getElementById('kpiForaProgDz').textContent = `${formatQty(foraProgDz, 0)} dz`;
+  document.getElementById('kpiForaProgDzSub').textContent = `${foraProgRows.length} itens fora do programado`;
 
   document.getElementById('cntTodas').textContent = rawRows.length;
   document.getElementById('cntAcab').textContent = acabRows.length;
@@ -979,7 +1020,7 @@ function renderTable() {
           ${progPeriodoDz > 0 ? formatQty(progPeriodoDz, 0) : '—'}
         </td>
         <td class="mono" style="font-weight:800;">${formatQty(r.totalOrdem, 0)}</td>
-        <td class="mono" style="color:var(--info);" title="Convertido: ${formatQty(r.realSapDz, 0)} dz">${formatQty(r.realSap, 0)}</td>
+        <td class="mono" style="color:var(--info);" title="Convertido: ${formatQty(r.realSapDz, 1)} dz">${formatQty(r.realSap, 0)}</td>
         <td class="mono" style="color:var(--warning);">${formatQty(pendenteVal, 0)}</td>
         <td>
           <div class="mono" style="font-size:0.76rem;">${r.pctOrdem}%</div>
