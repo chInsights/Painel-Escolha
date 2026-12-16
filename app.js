@@ -195,7 +195,7 @@ function parseNumber(val) {
     return parseFloat(str.replace(',', '.')) || 0;
   }
   if (/^\d{1,3}(\.\d{3})+$/.test(str)) {
-    return parseFloat(str.replace(/\./g, '')) || 0;
+    return parseFloat(str.replace(/\./g, "")) || 0;
   }
   return parseFloat(str.replace(/[^\d.-]/g, '')) || 0;
 }
@@ -749,6 +749,9 @@ async function initCloudSync() {
     if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
     db = firebase.firestore();
 
+    badge.className = "cloud-badge online";
+    badge.textContent = "☁️ Nuvem Conectada";
+
     if (unsubscribePlano) unsubscribePlano();
     if (unsubscribeSap) unsubscribeSap();
 
@@ -768,10 +771,10 @@ async function initCloudSync() {
             renderTable();
           }
         } else {
-          document.getElementById('planoCloudMeta').textContent = "Pronto para importar a planilha do PC";
+          document.getElementById('planoCloudMeta').textContent = "Conectado em pcp-escolha • Aguardando dados";
         }
         badge.className = "cloud-badge online";
-        badge.textContent = "☁️ Nuvem Conectada";
+        badge.textContent = "☁️ Nuvem Sincronizada";
       }, (err) => {
         console.warn("Firebase em modo local:", err);
         badge.className = "cloud-badge offline";
@@ -791,7 +794,7 @@ async function initCloudSync() {
           renderTable();
         }
         badge.className = "cloud-badge online";
-        badge.textContent = "☁️ Nuvem Conectada";
+        badge.textContent = "☁️ Nuvem Sincronizada";
       }, (err) => {
         console.warn("Erro listener COOIS:", err);
       });
